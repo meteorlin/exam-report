@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 报告 schema v1：模型只写叙述与结构，数字由脚本从逐题数据现算后填入并回验。
+     三部分顺序固定：识别提醒、结论、逐问题拆解。
+     wrong 只列答错的空；满分题不得出现。 -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:element name="result">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="meta">
+          <xs:complexType>
+            <xs:attribute name="paper" type="xs:string" use="required"/>
+            <xs:attribute name="generated" type="xs:string" use="required"/>
+            <xs:attribute name="full" type="xs:decimal" use="required"/>
+            <xs:attribute name="students" type="xs:integer" use="required"/>
+            <xs:attribute name="recognition" type="xs:string" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="items">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="student" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="alert" minOccurs="0" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:attribute name="topic" type="xs:string" use="required"/>
+                        <xs:attribute name="blank" type="xs:string" use="required"/>
+                        <xs:attribute name="block" type="xs:string" use="required"/>
+                        <xs:attribute name="note" type="xs:string" use="required"/>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="cluster" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:attribute name="id" type="xs:string" use="required"/>
+                        <xs:attribute name="name" type="xs:string" use="required"/>
+                        <xs:attribute name="topics" type="xs:string" use="required"/>
+                        <xs:attribute name="blanks" type="xs:string" use="required"/>
+                        <xs:attribute name="lost" type="xs:decimal" use="required"/>
+                        <xs:attribute name="advice" type="xs:string" use="required"/>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="wrong" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:sequence>
+                          <xs:element name="practice" minOccurs="0">
+                            <xs:complexType>
+                              <xs:sequence>
+                                <xs:element name="stem" type="xs:string"/>
+                                <xs:element name="answer" type="xs:string"/>
+                                <xs:element name="solution" type="xs:string"/>
+                              </xs:sequence>
+                            </xs:complexType>
+                          </xs:element>
+                        </xs:sequence>
+                        <xs:attribute name="topic" type="xs:string" use="required"/>
+                        <xs:attribute name="blank" type="xs:string" use="required"/>
+                        <xs:attribute name="got" type="xs:decimal" use="required"/>
+                        <xs:attribute name="max" type="xs:decimal" use="required"/>
+                        <xs:attribute name="student_answer" type="xs:string" use="required"/>
+                        <xs:attribute name="answer" type="xs:string" use="required"/>
+                        <xs:attribute name="why" type="xs:string" use="required"/>
+                        <xs:attribute name="evidence" type="xs:string" use="required"/>
+                        <xs:attribute name="variant" type="xs:string" use="required"/>
+                        <xs:attribute name="gap" type="xs:string" use="optional"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="id" type="xs:string" use="required"/>
+                  <xs:attribute name="total" type="xs:decimal" use="required"/>
+                  <xs:attribute name="lost" type="xs:decimal" use="required"/>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="summary">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="cluster" minOccurs="0" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:attribute name="name" type="xs:string" use="required"/>
+                        <xs:attribute name="blanks" type="xs:string" use="required"/>
+                        <xs:attribute name="lost" type="xs:decimal" use="required"/>
+                        <xs:attribute name="advice" type="xs:string" use="required"/>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="topic" minOccurs="0" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:attribute name="id" type="xs:string" use="required"/>
+                        <xs:attribute name="name" type="xs:string" use="required"/>
+                        <xs:attribute name="lost" type="xs:decimal" use="required"/>
+                        <xs:attribute name="rate" type="xs:string" use="required"/>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="teacher" type="xs:string" minOccurs="0"/>
+                  </xs:sequence>
+                  <xs:attribute name="students" type="xs:integer" use="required"/>
+                  <xs:attribute name="avg" type="xs:decimal" use="required"/>
+                  <xs:attribute name="max" type="xs:decimal" use="required"/>
+                  <xs:attribute name="min" type="xs:decimal" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="notes">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="note" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="schema" type="xs:string" use="required" fixed="report"/>
+      <xs:attribute name="version" type="xs:integer" use="required" fixed="1"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 归因与配题 schema v1：一个错因一条 item。
+     必须带题号、空号、错因类型、证据块 id 与配题 id；
+     题库覆盖不到时 variant="none"，gap 写缺口说明。
+     practice 给同考点同题型变式，answer 给结果，solution 给过程（列式、代入、判断依据）。 -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:simpleType name="kindType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="choice"/>
+      <xs:enumeration value="subjective"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="result">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="meta">
+          <xs:complexType>
+            <xs:attribute name="student" type="xs:string" use="required"/>
+            <xs:attribute name="paper" type="xs:string" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="items">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:choice maxOccurs="unbounded">
+                <xs:element name="item">
+                  <xs:complexType>
+                    <xs:sequence>
+                      <xs:element name="practice">
+                        <xs:complexType>
+                          <xs:sequence>
+                            <xs:element name="stem" type="xs:string"/>
+                            <xs:element name="answer" type="xs:string"/>
+                            <xs:element name="solution" type="xs:string"/>
+                          </xs:sequence>
+                        </xs:complexType>
+                      </xs:element>
+                    </xs:sequence>
+                    <xs:attribute name="topic" type="xs:string" use="required"/>
+                    <xs:attribute name="blank" type="xs:string" use="required"/>
+                    <xs:attribute name="kind" type="kindType" use="required"/>
+                    <xs:attribute name="cause" type="xs:string" use="required"/>
+                    <xs:attribute name="evidence" type="xs:string" use="required"/>
+                    <xs:attribute name="variant" type="xs:string" use="required"/>
+                    <xs:attribute name="gap" type="xs:string" use="optional"/>
+                  </xs:complexType>
+                </xs:element>
+                <xs:element name="cluster">
+                  <xs:complexType>
+                    <xs:attribute name="id" type="xs:string" use="required"/>
+                    <xs:attribute name="name" type="xs:string" use="required"/>
+                    <xs:attribute name="topics" type="xs:string" use="required"/>
+                    <xs:attribute name="blanks" type="xs:string" use="required"/>
+                    <xs:attribute name="lost" type="xs:decimal" use="required"/>
+                    <xs:attribute name="advice" type="xs:string" use="required"/>
+                  </xs:complexType>
+                </xs:element>
+              </xs:choice>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="notes">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="note" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="schema" type="xs:string" use="required" fixed="analysis"/>
+      <xs:attribute name="version" type="xs:integer" use="required" fixed="1"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

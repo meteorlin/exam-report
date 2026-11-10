@@ -1,0 +1,151 @@
+"""两遍独立识别比对：逐块比文本，只报差异，输出 verify XML 与一致率。
+
+用法：
+  python compare_passes.py --run runs/<ts> --student <姓名> --page 1 \
+      --pass1 02-scan/<姓名>/transcribe-pass1/page1.xml \
+      --pass2 02-scan/<姓名>/transcribe-pass2/page1.xml \
+      --out 02-scan/<姓名>/verify/page1.xml
+
+退出码：0 一致率 100%；1 存在差异（差异块进「需人工确认」，需裁决后再判分）。
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from lxml import etree
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import find_run_dir, log, norm_text  # noqa: E402
+
+
+def read_blocks(path: Path) -> dict[str, dict]:
+    root = etree.parse(str(path)).getroot()
+    out = {}
+    for item in root.findall("items/item"):
+        text_el = item.find("text")
+        text = text_el.text or ""
+        empty = text_el.get("empty") == "true"
+        flags = [(f.get("kind"), f.get("span"), f.text or "") for f in item.findall("flag")]
+        out[item.get("id")] = {
+            "text": text,
+            "empty": empty,
+            "flags": flags,
+            "bbox": item.get("bbox"),
+            "blank": item.get("blank"),
+        }
+    return out
+
+
+DRAW_GROUPS = (("石墨",), ("Fe", "铁"), ("电源", "电池"), ("溶液", "Fe_2O_3", "Fe2O3"), ("电解", "烧杯"))
+
+
+def load_draw_blanks(run_dir: Path) -> set[str]:
+    """从 paper.xml 识别作图空，不按题号写死。"""
+    path = run_dir / "01-paper" / "paper.xml"
+    if not path.exists():
+        return set()
+    out = set()
+    for q in etree.parse(str(path)).getroot().findall("items/question"):
+        for b in q.findall("blank"):
+            prompt = b.get("prompt") or ""
+            if b.get("kind") == "draw" or any(k in prompt for k in ("画出", "作图", "示意图", "虚线框")):
+                out.add(b.get("id"))
+    return out
+
+
+def draw_same(a: dict, b: dict, draw_blanks: set[str]) -> bool:
+    """作图题按要素比对，不逐字比 caption。"""
+    if a["blank"] not in draw_blanks:
+        return False
+    if a["empty"] or b["empty"]:
+        return False
+    for group in DRAW_GROUPS:
+        if not any(k in a["text"] and k in b["text"] for k in group):
+            return False
+    return True
+
+
+def kind_of(a: dict, b: dict) -> str:
+    if a["empty"] != b["empty"]:
+        return "missing"
+    s = a["text"] + b["text"]
+    if any(t in s for t in ("=", "→", "⇌", "↑", "↓")):
+        return "structure"
+    return "char"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run")
+    ap.add_argument("--student", required=True)
+    ap.add_argument("--page", type=int, required=True)
+    ap.add_argument("--pass1", required=True)
+    ap.add_argument("--pass2", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--write", action="store_true", help="写出 verify XML（默认只打印）")
+    args = ap.parse_args()
+
+    run_dir = find_run_dir(args.run)
+    p1 = run_dir / args.pass1
+    p2 = run_dir / args.pass2
+    draw_blanks = load_draw_blanks(run_dir)
+    b1, b2 = read_blocks(p1), read_blocks(p2)
+    # 键统一成 (是否数字, 值) 元组，避免 1 与 17(1) 混排时 int/str 比较报错
+    ids = sorted(set(b1) | set(b2),
+                 key=lambda x: [(0, int(t)) if t.isdigit() else (1, t)
+                                for t in x.replace("-", " ").split()])
+
+    missing = [i for i in ids if i not in b1 or i not in b2]
+    diffs = []
+    for i in ids:
+        if i in missing:
+            continue
+        a, b = b1[i], b2[i]
+        same = (a["empty"] == b["empty"]) and (
+            (a["empty"] and b["empty"])
+            or norm_text(a["text"]) == norm_text(b["text"])
+            or draw_same(a, b, draw_blanks))
+        if not same:
+            diffs.append((i, a, b, kind_of(a, b)))
+
+    total = max(1, len(ids))
+    consistent = 100.0 * (len(ids) - len(diffs) - len(missing)) / total
+
+    root = etree.Element("result", schema="verify", version="1")
+    meta = etree.SubElement(root, "meta", page=str(args.page), student=args.student,
+                            compared="pass-1", consistent=f"{consistent:.1f}")
+    meta.set("pass", "2")
+    items = etree.SubElement(root, "items")
+    for i, a, b, kind in diffs:
+        item = etree.SubElement(items, "item", id=i, consistent="false", kind=kind)
+        t1 = etree.SubElement(item, "text")
+        t1.set("pass", "1")
+        t1.text = a["text"]
+        t2 = etree.SubElement(item, "text")
+        t2.set("pass", "2")
+        t2.text = b["text"]
+        etree.SubElement(item, "decision").text = "needs-human"
+        etree.SubElement(item, "reason").text = f"两遍读法不同：pass1「{a['text'] or '空'}」/ pass2「{b['text'] or '空'}」"
+    notes = etree.SubElement(root, "notes")
+    etree.SubElement(notes, "note").text = (
+        f"共 {len(ids)} 块，差异 {len(diffs)} 块，缺块 {len(missing)} 块，一致率 {consistent:.1f}%")
+    for i in missing:
+        etree.SubElement(notes, "note").text = f"缺块：{i}（两遍块清单不一致，回精裁）"
+
+    xml = etree.tostring(root, pretty_print=True, encoding="UTF-8", xml_declaration=True)
+    if args.write:
+        out = run_dir / args.out
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(xml)
+        log(run_dir, f"[compare] {args.student} p{args.page}: {len(ids)} 块, 差异 {len(diffs)}, 一致率 {consistent:.1f}%")
+
+    print(f"{args.student} p{args.page}: 块 {len(ids)}，差异 {len(diffs)}，缺块 {len(missing)}，一致率 {consistent:.1f}%")
+    for i, a, b, kind in diffs:
+        print(f"  DIFF {i} [{kind}] p1={a['text']!r} p2={b['text']!r}")
+    return 0 if (not diffs and not missing) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 转录 schema v1：逐块转录。
+     图上空白写 <text empty="true"/>；不确定写 flag，kind 只取 ambiguous / cut / missing。
+     转录文本不得超出裁剪图的信息量。 -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:simpleType name="bboxType">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="-?[0-9]+ -?[0-9]+ [0-9]+ [0-9]+"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="flagKind">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="ambiguous"/>
+      <xs:enumeration value="cut"/>
+      <xs:enumeration value="missing"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="textType">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="empty" type="xs:boolean" use="optional"/>
+        <xs:attribute name="pass" type="xs:integer" use="optional"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <xs:element name="result">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="meta">
+          <xs:complexType>
+            <xs:attribute name="page" type="xs:integer" use="required"/>
+            <xs:attribute name="student" type="xs:string" use="required"/>
+            <xs:attribute name="pass" type="xs:integer" use="required"/>
+            <xs:attribute name="blocks" type="xs:integer" use="optional"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="items">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="item" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="text" type="textType"/>
+                    <xs:element name="flag" minOccurs="0" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:simpleContent>
+                          <xs:extension base="xs:string">
+                            <xs:attribute name="kind" type="flagKind" use="required"/>
+                            <xs:attribute name="span" type="xs:string" use="optional"/>
+                          </xs:extension>
+                        </xs:simpleContent>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="id" type="xs:string" use="required"/>
+                  <xs:attribute name="bbox" type="bboxType" use="required"/>
+                  <xs:attribute name="blank" type="xs:string" use="optional"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="notes">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="note" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="schema" type="xs:string" use="required" fixed="transcribe"/>
+      <xs:attribute name="version" type="xs:integer" use="required" fixed="1"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

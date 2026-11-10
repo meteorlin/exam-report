@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 粗分区 schema v1：整页切到题目层级。
+     type 只允许 stem / answer / work / figure 四种。
+     id 建议 p{页}-q{题}-{type}，跨文件唯一。 -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:simpleType name="bboxType">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="-?[0-9]+ -?[0-9]+ [0-9]+ [0-9]+"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="areaType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="stem"/>
+      <xs:enumeration value="answer"/>
+      <xs:enumeration value="work"/>
+      <xs:enumeration value="figure"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="metaType">
+    <xs:attribute name="page" type="xs:integer" use="required"/>
+    <xs:attribute name="source" type="xs:string" use="required"/>
+    <xs:attribute name="student" type="xs:string" use="optional"/>
+    <xs:attribute name="width" type="xs:integer" use="optional"/>
+    <xs:attribute name="height" type="xs:integer" use="optional"/>
+  </xs:complexType>
+
+  <xs:element name="result">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="meta" type="metaType"/>
+        <xs:element name="items">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="item" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:attribute name="id" type="xs:string" use="required"/>
+                  <xs:attribute name="type" type="areaType" use="required"/>
+                  <xs:attribute name="topic" type="xs:string" use="required"/>
+                  <xs:attribute name="bbox" type="bboxType" use="required"/>
+                  <xs:attribute name="student" type="xs:string" use="optional"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="notes">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="note" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="schema" type="xs:string" use="required" fixed="coarse_partition"/>
+      <xs:attribute name="version" type="xs:integer" use="required" fixed="1"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

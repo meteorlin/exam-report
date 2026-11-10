@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 试卷结构化 schema v1
+     根节点：result；固定子节点 meta、items、notes。
+     bbox 一律原图像素整数。分值为数字，不带单位。 -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:simpleType name="bboxType">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="-?[0-9]+ -?[0-9]+ [0-9]+ [0-9]+"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="questionType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="choice"/>
+      <xs:enumeration value="blank"/>
+      <xs:enumeration value="draw"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="optionType">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="key" type="xs:string" use="required"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <xs:complexType name="blankType">
+    <xs:sequence>
+      <xs:element name="answer" type="xs:string"/>
+      <xs:element name="rule" type="xs:string"/>
+    </xs:sequence>
+    <xs:attribute name="id" type="xs:string" use="required"/>
+    <xs:attribute name="points" type="xs:decimal" use="required"/>
+    <xs:attribute name="topic" type="xs:string" use="required"/>
+    <xs:attribute name="kind" type="xs:string" use="optional"/>
+    <xs:attribute name="prompt" type="xs:string" use="optional"/>
+    <xs:attribute name="figure" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="questionTypeDef">
+    <xs:sequence>
+      <xs:element name="stem" type="xs:string"/>
+      <xs:element name="option" type="optionType" minOccurs="0" maxOccurs="8"/>
+      <xs:element name="blank" type="blankType" minOccurs="1" maxOccurs="20"/>
+    </xs:sequence>
+    <xs:attribute name="no" type="xs:string" use="required"/>
+    <xs:attribute name="type" type="questionType" use="required"/>
+    <xs:attribute name="points" type="xs:decimal" use="required"/>
+    <xs:attribute name="page" type="xs:integer" use="required"/>
+    <xs:attribute name="figure" type="xs:string" use="optional"/>
+    <xs:attribute name="figure_topic" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="metaType">
+    <xs:attribute name="paper" type="xs:string" use="required"/>
+    <xs:attribute name="source" type="xs:string" use="required"/>
+    <xs:attribute name="full" type="xs:decimal" use="required"/>
+    <xs:attribute name="pages" type="xs:integer" use="required"/>
+    <xs:attribute name="answer_source" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:element name="result">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="meta" type="metaType"/>
+        <xs:element name="items">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="question" type="questionTypeDef" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="notes">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="note" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="schema" type="xs:string" use="required" fixed="paper"/>
+      <xs:attribute name="version" type="xs:integer" use="required" fixed="1"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

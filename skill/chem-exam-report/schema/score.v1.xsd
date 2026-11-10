@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 判分 schema v1：一个采分点一条 item。
+     got 之和必须等于该空得分；空答记 0，reason 不得写「等价」。
+     basis 写给分依据，reason 写判定说明（可选）。 -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:element name="result">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="meta">
+          <xs:complexType>
+            <xs:attribute name="student" type="xs:string" use="required"/>
+            <xs:attribute name="page" type="xs:integer" use="optional"/>
+            <xs:attribute name="topic" type="xs:string" use="optional"/>
+            <xs:attribute name="blank" type="xs:string" use="optional"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="items">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="item" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="reason" type="xs:string" minOccurs="0"/>
+                  </xs:sequence>
+                  <xs:attribute name="topic" type="xs:string" use="required"/>
+                  <xs:attribute name="blank" type="xs:string" use="required"/>
+                  <xs:attribute name="rule" type="xs:string" use="required"/>
+                  <xs:attribute name="max" type="xs:decimal" use="required"/>
+                  <xs:attribute name="got" type="xs:decimal" use="required"/>
+                  <xs:attribute name="basis" type="xs:string" use="required"/>
+                  <xs:attribute name="empty" type="xs:boolean" use="optional"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="notes">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="note" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="schema" type="xs:string" use="required" fixed="score"/>
+      <xs:attribute name="version" type="xs:integer" use="required" fixed="1"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

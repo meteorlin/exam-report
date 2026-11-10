@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 复核 schema v1：两遍独立识别逐块比对，只报差异。
+     consistent=true 的块写一条即可；不一致的块必须给两遍文本、decision 与 reason。
+     kind 只取 char（字符级）/ structure（结构级）/ missing（缺失）。 -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:simpleType name="kindType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="char"/>
+      <xs:enumeration value="structure"/>
+      <xs:enumeration value="missing"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="decisionType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="consistent"/>
+      <xs:enumeration value="needs-human"/>
+      <xs:enumeration value="recheck-crop"/>
+      <xs:enumeration value="resolved"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="result">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="meta">
+          <xs:complexType>
+            <xs:attribute name="page" type="xs:integer" use="required"/>
+            <xs:attribute name="student" type="xs:string" use="required"/>
+            <xs:attribute name="pass" type="xs:integer" use="required"/>
+            <xs:attribute name="compared" type="xs:string" use="required"/>
+            <xs:attribute name="consistent" type="xs:decimal" use="optional"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="items">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="item" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="text" maxOccurs="2">
+                      <xs:complexType>
+                        <xs:simpleContent>
+                          <xs:extension base="xs:string">
+                            <xs:attribute name="pass" type="xs:integer" use="required"/>
+                          </xs:extension>
+                        </xs:simpleContent>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="decision" type="decisionType"/>
+                    <xs:element name="reason" type="xs:string"/>
+                  </xs:sequence>
+                  <xs:attribute name="id" type="xs:string" use="required"/>
+                  <xs:attribute name="consistent" type="xs:boolean" use="required"/>
+                  <xs:attribute name="kind" type="kindType" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="notes">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="note" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="schema" type="xs:string" use="required" fixed="verify"/>
+      <xs:attribute name="version" type="xs:integer" use="required" fixed="1"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 二次精裁 schema v1：粗框收紧为最小可读块。
+     每条必须带 parent 指向粗分区 id；配图单独一条，type=figure。
+     crop 为相对本轮运行目录的路径。 -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:simpleType name="blockType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="stem"/>
+      <xs:enumeration value="answer"/>
+      <xs:enumeration value="work"/>
+      <xs:enumeration value="figure"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="result">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="meta">
+          <xs:complexType>
+            <xs:attribute name="page" type="xs:integer" use="required"/>
+            <xs:attribute name="source" type="xs:string" use="required"/>
+            <xs:attribute name="pass" type="xs:integer" use="optional"/>
+            <xs:attribute name="student" type="xs:string" use="optional"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="items">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="item" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="part" minOccurs="0" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:attribute name="blank" type="xs:string" use="required"/>
+                        <xs:attribute name="top" type="xs:decimal" use="required"/>
+                        <xs:attribute name="bottom" type="xs:decimal" use="required"/>
+                        <xs:attribute name="left" type="xs:decimal" use="optional" default="0"/>
+                        <xs:attribute name="right" type="xs:decimal" use="optional" default="1"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="id" type="xs:string" use="required"/>
+                  <xs:attribute name="parent" type="xs:string" use="required"/>
+                  <xs:attribute name="type" type="blockType" use="required"/>
+                  <xs:attribute name="crop" type="xs:string" use="required"/>
+                  <xs:attribute name="blank" type="xs:string" use="optional"/>
+                  <xs:attribute name="angle" type="xs:decimal" use="optional"/>
+                  <xs:attribute name="quad" type="xs:string" use="optional"/>
+                  <xs:attribute name="grid" type="xs:string" use="optional"/>
+                  <xs:attribute name="grid_step" type="xs:integer" use="optional"/>
+                  <xs:attribute name="lines" type="xs:integer" use="optional"/>
+                  <xs:attribute name="bleed" type="xs:boolean" use="optional"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="notes">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="note" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="xs:string">
+                      <xs:attribute name="ref" type="xs:string" use="required"/>
+                      <xs:attribute name="kind" type="xs:string" use="optional"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="schema" type="xs:string" use="required" fixed="refine"/>
+      <xs:attribute name="version" type="xs:integer" use="required" fixed="1"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

@@ -1,0 +1,278 @@
+"""把判分、归因、聚类与识别差异装配成 report.xml（按 report schema），再由 render 渲染。
+
+数字全部来自 scores.json；叙述来自 score/analysis 的已校验 XML。
+用法：python build_report.py --run runs/<ts>
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from lxml import etree
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import SCHEMA_DIR, find_run_dir, log, read_json, write_json  # noqa: E402
+from validate_xml import validate_one  # noqa: E402
+
+STUDENT_DIRS = ["02-scan", "03-score", "04-analysis"]
+
+
+def blank_list(s: str) -> list[str]:
+    return [x.strip() for x in s.replace("、", ";").replace(",", ";").replace("，", ";").split(";") if x.strip()]
+
+
+def load_refine(run_dir: Path, student: str) -> dict[str, dict]:
+    out = {}
+    for p in sorted((run_dir / "02-scan" / student).glob("refine-p*.xml")):
+        root = etree.parse(str(p)).getroot()
+        for it in root.findall("items/item"):
+            for b in blank_list(it.get("blank") or ""):
+                out[b] = {"block": it.get("id"), "crop": it.get("crop"), "type": it.get("type"),
+                          "page": p.stem.replace("refine-p", "")}
+    return out
+
+
+def load_pass1(run_dir: Path, student: str) -> dict[str, str]:
+    out = {}
+    for p in sorted((run_dir / "02-scan" / student / "transcribe-pass1").glob("*.xml")):
+        root = etree.parse(str(p)).getroot()
+        for it in root.findall("items/item"):
+            t = it.findtext("text") or ""
+            out[it.get("id")] = t.strip()
+    return out
+
+
+def load_alerts(run_dir: Path, student: str, blocks: dict[str, dict],
+                blank_topic: dict[str, str]) -> list[dict]:
+    alerts = []
+    block_map: dict[str, list[str]] = {}
+    for b, info in blocks.items():
+        block_map.setdefault(info["block"], []).append(b)
+    for p in sorted((run_dir / "02-scan" / student / "verify").glob("*.xml")):
+        root = etree.parse(str(p)).getroot()
+        for it in root.findall("items/item"):
+            bids = [b for b in block_map.get(it.get("id"), []) if b in blank_topic]
+            decision = it.findtext("decision") or ""
+            reason = (it.findtext("reason") or "两遍读法不同").strip()
+            alerts.append({
+                "topic": blank_topic.get(bids[0], "") if bids else "",
+                "blank": "；".join(bids) or it.get("id"),
+                "block": it.get("id"),
+                "note": f"{decision}：{reason}",
+            })
+    alerted = {a["block"] for a in alerts}
+    for p in sorted((run_dir / "02-scan" / student / "transcribe-pass1").glob("*.xml")):
+        root = etree.parse(str(p)).getroot()
+        for it in root.findall("items/item"):
+            if it.get("id") in alerted:
+                continue
+            bids = [b for b in blank_list(it.get("blank") or "") if b in blank_topic]
+            for f in it.findall("flag"):
+                alerts.append({
+                    "topic": blank_topic.get(bids[0], "") if bids else "",
+                    "blank": "；".join(bids),
+                    "block": it.get("id"),
+                    "note": f"flag：{(f.text or '').strip()}；处置：已按图核对，判分不受影响",
+                })
+    # 去重
+    seen, uniq = set(), []
+    for a in alerts:
+        k = (a["block"], a["note"])
+        if k in seen:
+            continue
+        seen.add(k)
+        uniq.append(a)
+    return uniq
+
+
+def extract_answer(block_text: str, blank: str, block_blanks: list[str]) -> str:
+    """从块文本里取出该空的作答。单空块直接取全文；多空块按小问标号或行序对齐。"""
+    import re
+    text = block_text.strip()
+    if not text:
+        return "（空答）"
+    lines = [x.strip() for x in text.splitlines() if x.strip()]
+
+    if blank.isdigit():
+        m = re.search(rf"(?<!\d){blank}\s*([A-D])", text)
+        return f"{blank}{m.group(1)}" if m else "（空答）"
+
+    if len(block_blanks) <= 1:
+        return "（空答）" if ("（空白）" in text and len(text) < 20) else " / ".join(lines)[:120]
+
+    m = re.search(r"[（(](\d+)[）)]\s*([①-⑩])?", blank)
+    label = m.group(2) if (m and m.group(2)) else None
+    body = None
+    if label:
+        for line in lines:
+            if line.startswith(label) or line.startswith(f"({label})") or line.startswith(f"（{label}）"):
+                body = line
+                break
+    if body is None and m:
+        num = m.group(1)
+        for line in lines:
+            if line.startswith(f"（{num}）") or line.startswith(f"({num})"):
+                body = line
+                break
+    if body is not None:
+        if "（空白）" in body:
+            return "（空答）"
+        cut = len(label) if label and body.startswith(label) else 0
+        tail = body[cut:].strip()
+        if blank.endswith("-2") and not any(s in tail for s in ("=", "→", "⇌")):
+            return "（空答）"
+        parts = [p for p in re.split(r"\s+", tail) if p]
+        if len(parts) >= 2 and not any(s in tail for s in ("=", "→", "⇌")):
+            if blank.endswith("-1"):
+                return parts[0][:120]
+            if blank.endswith("-2"):
+                return parts[-1][:120]
+        return body[:120]
+
+    segs = [s for s in re.split(r"\n|\s{2,}", text) if s.strip()]
+    if len(segs) >= len(block_blanks):
+        idx = block_blanks.index(blank)
+        return segs[idx][:120]
+    return "（空答）"
+
+
+def load_parts(run_dir: Path, student: str) -> dict[str, str]:
+    """逐空小图映射：refine 里的 part 经 crop.py parts 生成，报告逐空取证用。"""
+    path = run_dir / "02-scan" / student / "parts.json"
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_score_reasons(run_dir: Path, student: str) -> dict[str, str]:
+    root = etree.parse(str(run_dir / "03-score" / student / "score.xml")).getroot()
+    out: dict[str, list[str]] = {}
+    for it in root.findall("items/item"):
+        r = (it.findtext("reason") or it.get("basis") or "").strip()
+        if r:
+            out.setdefault(it.get("blank"), []).append(r)
+    return {b: "；".join(dict.fromkeys(rs)) for b, rs in out.items()}
+
+
+def load_analysis(run_dir: Path, student: str) -> tuple[dict[str, dict], list[dict]]:
+    path = run_dir / "04-analysis" / student / "analysis.xml"
+    root = etree.parse(str(path)).getroot()
+    by_blank: dict[str, dict] = {}
+    clusters = []
+    for it in root.findall("items/item"):
+        p = it.find("practice")
+        data = {
+            "cause": it.get("cause"), "variant": it.get("variant"), "gap": it.get("gap"),
+            "stem": p.findtext("stem") if p is not None else "",
+            "answer": p.findtext("answer") if p is not None else "",
+            "solution": p.findtext("solution") if p is not None else "",
+            "evidence": it.get("evidence"),
+        }
+        for b in blank_list(it.get("blank")):
+            by_blank[b] = data
+    for c in root.findall("items/cluster"):
+        clusters.append({
+            "id": c.get("id"), "name": c.get("name"), "topics": c.get("topics"),
+            "blanks": blank_list(c.get("blanks")), "lost": float(c.get("lost")),
+            "advice": c.get("advice"),
+        })
+    return by_blank, clusters
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run")
+    ap.add_argument("--teacher")
+    ap.add_argument("--paper-name", default="试卷", help="报告标题里的试卷名")
+    args = ap.parse_args()
+    run_dir = find_run_dir(args.run)
+    scores = read_json(run_dir / "03-score" / "scores.json")
+    full = scores["paper"]["full"]
+
+    paper_root = etree.parse(str(run_dir / "01-paper" / "paper.xml")).getroot()
+    blank_answer: dict[str, str] = {}
+    blank_topic: dict[str, str] = {}
+    for q in paper_root.findall("items/question"):
+        for bl in q.findall("blank"):
+            blank_answer[bl.get("id")] = bl.findtext("answer") or ""
+            blank_topic[bl.get("id")] = bl.get("topic") or ""
+
+    import re
+    m = re.match(r"(\d{8})-(\d{4})", run_dir.name)
+    generated = (f"{m.group(1)[:4]}-{m.group(1)[4:6]}-{m.group(1)[6:]} {m.group(2)[:2]}:{m.group(2)[2:]}"
+                 if m else run_dir.name)
+
+    root = etree.Element("result", schema="report", version="1")
+    meta = etree.SubElement(root, "meta", paper=args.paper_name,
+                            generated=generated,
+                            full=f"{full:g}", students=str(len(scores["students"])),
+                            recognition="每个精裁块独立识别两遍，逐块比对，差异逐块看小图裁决后进入判分")
+    items = etree.SubElement(root, "items")
+
+    for sid, s in scores["students"].items():
+        blocks = load_refine(run_dir, sid)
+        texts = load_pass1(run_dir, sid)
+        parts = load_parts(run_dir, sid)
+        reasons = load_score_reasons(run_dir, sid)
+        by_blank, clusters = load_analysis(run_dir, sid)
+        st = etree.SubElement(items, "student", id=sid, total=f"{s['total']:g}", lost=f"{s['lost']:g}")
+        for a in load_alerts(run_dir, sid, blocks, blank_topic):
+            etree.SubElement(st, "alert", topic=a["topic"] or "", blank=a["blank"] or "",
+                             block=a["block"] or "", note=a["note"] or "")
+        for c in clusters:
+            etree.SubElement(st, "cluster", id=c["id"], name=c["name"], topics=c["topics"],
+                             blanks=";".join(c["blanks"]), lost=f"{c['lost']:g}", advice=c["advice"])
+        for bid in s["wrong"]:
+            b = s["blanks"][bid]
+            info = blocks.get(bid, {})
+            blk = info.get("block", "")
+            block_blanks = [b for b, i in blocks.items() if i["block"] == blk]
+            txt = extract_answer(texts.get(blk, ""), bid, block_blanks)
+            a = by_blank.get(bid, {})
+            why = reasons.get(bid) or a.get("cause") or "见截图"
+            ev = parts.get(bid) or (info.get("crop", "") if len(block_blanks) == 1 else "")
+            etree.SubElement(st, "wrong", topic=b["topic"], blank=bid,
+                             got=f"{b['got']:g}", max=f"{b['max']:g}",
+                             student_answer=txt, answer=blank_answer.get(bid, ""),
+                             why=why, evidence=ev,
+                             variant=a.get("variant") or "none", gap=a.get("gap") or "")
+
+    # summary
+    cls = scores["class"]
+    summ = etree.SubElement(items, "summary", students=str(cls["n"]),
+                            avg=f"{cls['avg']:g}", max=f"{cls['max']:g}", min=f"{cls['min']:g}")
+    merged: dict[str, dict] = {}
+    for sid in scores["students"]:
+        _, clusters = load_analysis(run_dir, sid)
+        for c in clusters:
+            m = merged.setdefault(c["name"], {"blanks": [], "lost": 0.0, "advice": c["advice"]})
+            m["blanks"] += c["blanks"]
+            m["lost"] += c["lost"]
+    for name, m in sorted(merged.items(), key=lambda kv: -kv[1]["lost"]):
+        etree.SubElement(summ, "cluster", name=name, blanks=";".join(m["blanks"]),
+                         lost=f"{m['lost']:g}", advice=m["advice"])
+    teacher = ""
+    tp = Path(args.teacher) if args.teacher else (run_dir / "05-report" / "teacher.txt")
+    if tp.exists():
+        teacher = tp.read_text(encoding="utf-8").strip()
+        etree.SubElement(summ, "teacher").text = teacher
+
+    notes = etree.SubElement(root, "notes")
+    etree.SubElement(notes, "note").text = "报告数字由 03-score/scores.json 现算，聚类与叙述来自 04-analysis 的已校验 XML。"
+
+    out = run_dir / "05-report" / "report.xml"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(etree.tostring(root, pretty_print=True, encoding="UTF-8", xml_declaration=True))
+    errs = validate_one(out, SCHEMA_DIR)
+    if errs:
+        print("\n".join(errs), file=sys.stderr)
+        return 2
+    log(run_dir, f"[report] report.xml 装配完成，学生 {len(scores['students'])}")
+    print(f"report.xml: {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

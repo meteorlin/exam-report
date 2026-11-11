@@ -51,6 +51,8 @@
                   <xs:attribute name="grid_step" type="xs:integer" use="optional"/>
                   <xs:attribute name="lines" type="xs:integer" use="optional"/>
                   <xs:attribute name="bleed" type="xs:boolean" use="optional"/>
+                  <xs:attribute name="snap" type="xs:boolean" use="optional"
+                                default="true"/>
                 </xs:complexType>
               </xs:element>
             </xs:sequence>

@@ -2,7 +2,7 @@
 
 ## 单独运行
 
-前置：`01-paper/paper.xml` 与至少一个 `transcribe-pass1`；`verify` 可选，有差异时先裁决再判分。
+前置：`01-paper/paper.xml` 与至少一个区段转录 `transcribe-section-*.xml`；`verify` 里有未决块时先裁决再判分。
 命令：`score.py --run runs/<ts> --report`。只放一个学生的 `score.xml` 时，汇总只统计该生。
 产出：`03-score/<姓名>/score.xml`、`scores.json`。
 下游：04 归因与 05 报告都以 `scores.json` 为准。

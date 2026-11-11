@@ -1,10 +1,16 @@
-"""两遍独立识别比对：逐块比文本，只报差异，输出 verify XML 与一致率。
+"""两遍互检（可选）：抽检某一页时，把第二遍复读与区段转录逐块比文本，只报差异。
 
-用法：
+定位：不是必需环节。`02-recognition.md` 默认只做区段转录一遍加整页回看；
+对不放心的页或块，另起一个 subagent 只看小图复读，再用本脚本比。
+
+用法（抽检某一段）：
   python compare_passes.py --run runs/<ts> --student <姓名> --page 1 \
-      --pass1 02-scan/<姓名>/transcribe-pass1/page1.xml \
-      --pass2 02-scan/<姓名>/transcribe-pass2/page1.xml \
-      --out 02-scan/<姓名>/verify/page1.xml
+      --pass1 02-scan/<姓名>/transcribe-section-<区段>.xml \
+      --pass2 02-scan/<姓名>/recheck/<区段>.xml \
+      --out work/verify-<区段>.xml --write
+
+输出写到 `work/`，不覆盖 `02-scan/<姓名>/verify/page<N>.xml`（那份由 pack_verify.py 生成，
+记录的是最终裁决，不用于放两遍文本）。
 
 退出码：0 一致率 100%；1 存在差异（差异块进「需人工确认」，需裁决后再判分）。
 """

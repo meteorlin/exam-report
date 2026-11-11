@@ -9,14 +9,14 @@
 | 0 | 建立运行 | 用户给的试卷、答案、答题卡路径 | 运行目录、`inputs.json`、答案页图 | `00-run.md` |
 | 1 | 试卷结构化 | 卷面页图、答案页图 | `paper.xml`、L3 通过的 `figures/`、`figures.json` | `01-paper.md` |
 | 1b | 题库抽取 | 用户给的历年真题 PDF/DOCX | 用户指定题库目录下 `<年份>/paper.xml`、图表 | `01b-bank.md` |
-| 2 | 三步识别 | `paper.xml`、答题卡图 | 按 L0 到 L3 裁的块与小图、两遍转录、`verify` | `02-recognition.md` |
-| 3 | 判分 | `paper.xml`、`transcribe-pass1`（可选 `verify`） | `score.xml`、`scores.json` | `03-score.md` |
+| 2 | 三步识别 | `paper.xml`、答题卡图 | 主链路锁死的逐空块与小图、每段一份 `transcribe-section`、`verify`、整页 `overlay` | `02-recognition.md` |
+| 3 | 判分 | `paper.xml`、区段转录 `transcribe-section-*.xml`（可选 `verify`） | `score.xml`、`scores.json` | `03-score.md` |
 | 4 | 归因与配题 | `scores.json`、`paper.xml` | `analysis.xml`（含聚类） | `04-analysis.md` |
 | 5 | 报告 | `scores.json`、`analysis`、`paper.xml`、块 | `report.xml`、每生一份 `05-report/<姓名>/report.html` | `05-report.md` |
 | 6 | 冻结与自检 | 已完成的运行目录 | `freeze.json`、`packet.md` | `06-freeze.md` |
 | 7 | 强校验 | 冻结后的运行目录 | `review-*.md` | `07-review.md` |
 
-提示词在 `../prompts/`，与环节一一对应；校验清单位于 `../templates/review-checklist.md`。故障排查与已知取舍见 `troubleshooting.md`。图表与逐空裁剪的四级细化见 `crop-protocol.md`，01 和 02 都要按它执行。
+提示词在 `../prompts/`，与环节一一对应；校验清单位于 `../templates/review-checklist.md`。故障排查与已知取舍见 `troubleshooting.md`。图表按 L0 到 L3 四级裁、答题卡逐空按网格一次读数，两个口径都写在 `crop-protocol.md`。
 
 ## 独立运行与串行
 
@@ -38,7 +38,7 @@
 
 1. 在项目根执行 `00-run.md` 的登记命令，拿到运行目录。
 2. 按 `01-paper.md` 写试卷结构并校验。
-3. 对每个学生、每一页执行 `02-recognition.md` 的三步识别与两遍比对；卷面图表已在 01 按 L0 到 L3 裁好，02 不重复裁整页。
+3. 对每个学生的每一页执行 `02-recognition.md` 的三步：主链路在一张网格图上一次读出全部空的格子、脚本按格子裁块、区段 subagent 转录兼判块、主链路整页叠框回看只改被报出来的块；卷面图表已在 01 按 L0 到 L3 裁好，02 不重复裁整页。
 4. 按 `03-score.md` 写逐空判分并汇总。
 5. 按 `04-analysis.md` 写归因、配题与聚类。
 6. 按 `05-report.md` 装配并渲染报告，看到一致性检查通过。
@@ -52,7 +52,7 @@
 | 检查 | 判据 |
 | --- | --- |
 | 格式 | 所有 XML 通过 xsd；单轮 schema 版本不混用 |
-| 识别 | 每块两遍独立识别，差异全部裁决并附截图；裁决后每个块有确定读法 |
+| 识别 | 格子由主链路在网格图上一次读出、落 `grids-<学生>.json`；每块一条转录加一条块级判定；`pack_verify` 未决块为零，整页叠框回看无漏块、无串行 |
 | 判分 | 采分点合计等于题分；空答 0 分；判分与理由一致 |
 | 同源 | 总分、热力图、聚类表由逐题数据现算；总分加可提分等于 100 |
 | 交付 | 单文件 HTML，图片 base64 内嵌，断网可读 |
@@ -65,8 +65,9 @@
 runs/<时间戳>-<卷面标识>/
   00-run.log、00-env.json、00-run-summary.json
   01-paper/paper.xml、answers/、pages/、inputs.json
-  02-scan/<姓名>/coarse-p*.xml、refine-p*.xml、blocks/、
-                  transcribe-pass1/、transcribe-pass2/、verify/
+  02-scan/<姓名>/coarse-part-*.xml、refine-part-*.xml、coarse-p*.xml、refine-p*.xml、blocks/、
+                  transcribe-section-<区段>.xml、verify/page*.xml、overlay-p*.png
+  work/grid-<姓名>-p<页>.png、grids-<姓名>.json、sheets/、brief-*.md、decisions-*.json
   03-score/<姓名>/score.xml、scores.json、heatmap.csv、topics.csv
   04-analysis/<姓名>/analysis.xml
   05-report/report.xml、report.html、teacher.txt

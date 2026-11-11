@@ -87,7 +87,8 @@ def main() -> int:
             add(f"报告图片 base64 内嵌：{tag}", text.count("data:image") > 0, f"{text.count('data:image')} 张")
             add(f"报告为单文件 HTML：{tag}", not re.search(r"<link\b|@import", text, re.I), "无 link/@import")
             add(f"报告含三部分：{tag}", all(k in text for k in ("识别提醒", "结论", "逐问题拆解")), "")
-            add(f"报告首页写明两遍自校：{tag}", "两遍" in text[:4000], "")
+            add(f"报告首页写明识别方式：{tag}",
+                any(k in text[:4000] for k in ("区段转录", "整页回看", "两遍")), "")
         add("报告体积", True, "，".join(f"{p.name} {p.stat().st_size / 1024:.0f}KB" for p in html_paths), False)
     else:
         add("报告检查", False, "缺 05-report/report.html 或 05-report/<姓名>/report.html")
@@ -185,7 +186,7 @@ def main() -> int:
     if scan_dir.exists():
         for rp in sorted(scan_dir.glob("*/refine-p*.xml")):
             for it in etree.parse(str(rp)).getroot().findall("items/item"):
-                if it.get("type") == "figure":
+                if it.get("type") == "figure" or it.get("snap") == "false":
                     continue
                 crop_path = run_dir / (it.get("crop") or "")
                 if not crop_path.exists():
@@ -199,18 +200,30 @@ def main() -> int:
                     bad_lines.append(f"{it.get('id')}:{got}>{expected}")
     add("块内行数与声明一致（无邻行）", not bad_lines, str(bad_lines[:8]))
 
-    # 7) 识别链路齐全
+    # 7) 识别链路齐全：块、区段转录、整页回看、复核
     scan = run_dir / "02-scan"
     students = [p.name for p in scan.iterdir() if p.is_dir()] if scan.exists() else []
     per = {}
     for s in students:
+        sd = scan / s
         per[s] = {
-            "blocks": len(list((scan / s / "blocks").glob("*.png"))) if (scan / s / "blocks").exists() else 0,
-            "p1": len(list((scan / s / "transcribe-pass1").glob("*.xml"))),
-            "p2": len(list((scan / s / "transcribe-pass2").glob("*.xml"))),
-            "verify": len(list((scan / s / "verify").glob("*.xml"))),
+            "blocks": len(list((sd / "blocks").rglob("*.png"))),
+            "transcribe": len(list(sd.glob("transcribe-section-*.xml"))),
+            "verify": len(list((sd / "verify").glob("*.xml"))),
+            "overlay": len(list(sd.glob("overlay-p*.png"))),
         }
-    add("每个学生有块、两遍转录与复核", all(v["blocks"] and v["p1"] and v["p2"] and v["verify"] for v in per.values()), str(per))
+    add("每个学生有块、区段转录、整页回看与复核",
+        all(v["blocks"] and v["transcribe"] and v["verify"] and v["overlay"] for v in per.values()),
+        str(per))
+
+    unresolved = []
+    if scan.exists():
+        for vp in sorted(scan.glob("*/verify/*.xml")):
+            for it in etree.parse(str(vp)).getroot().findall("items/item"):
+                dec = (it.findtext("decision") or "").strip()
+                if dec in ("needs-human", "recheck-crop"):
+                    unresolved.append(f"{vp.parent.parent.name}:{it.get('id')}:{dec}")
+    add("复核没有未决块", not unresolved, str(unresolved[:8]))
 
     # 8) 受限路径
     leaks = []

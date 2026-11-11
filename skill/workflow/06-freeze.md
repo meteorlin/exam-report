@@ -35,9 +35,9 @@ python skill/scripts/verify_pack.py --run runs/<ts>
 1. 产物存在：paper、scores、report.xml、report.html、freeze.json。
 2. 本轮全部 XML 通过 xsd，单轮 schema 版本不混用。
 3. 分数与采分点合计、空答零分、未知空为零。
-4. 报告不引用外部文件、图片 base64 内嵌、含三部分、首页写明两遍自校。
+4. 报告不引用外部文件、图片 base64 内嵌、含三部分、首页写明识别方式。
 5. 每个错题都有截图，错题归因非空；题干图与表格已按 L0 到 L3 裁，`figures.json` 覆盖所有被引用图，哈希、bbox、L3 状态与调整次数可审计。
-6. 每个学生有块、两遍转录与复核。
+6. 每个学生有块、区段转录、整页 `overlay` 与 `verify`；`verify` 里没有未决块。
 7. 运行产物不含受限路径，`AGENT.md` 未被改动。
 8. 脚本阶段耗时、峰值内存。
 9. 冻结通过，且逐文件重算哈希与 `freeze.json` 清单一致。

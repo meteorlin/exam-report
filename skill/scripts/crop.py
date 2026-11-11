@@ -161,18 +161,21 @@ def cmd_refine(args) -> int:
             violations.append(
                 f"{item.get('id')}: 缺 grid/quad/angle；轴对齐裁会把斜页裁歪")
             continue
-        if item.get("type") != "figure" and grid:
+        # 网格读数模式：格子就是最终框，脚本不再按墨迹行带二次吸附，
+        # 也不做贴边/行数判定。切边由区段校验看图报 cut，回到格子改。
+        snap = item.get("snap") != "false"
+        if item.get("type") != "figure" and grid and snap:
             expected = max(1, int(item.get("lines") or 1))
             bands = ink_bands(crop)
             if len(bands) >= expected:
                 top = max(0, bands[0][0] - 8)
                 bottom = min(crop.height, bands[expected - 1][1] + 8)
                 crop = crop.crop((0, top, crop.width, bottom))
-        if item.get("type") != "figure" and item.get("bleed") == "true" and w < base.width * 0.4:
+        if snap and item.get("type") != "figure" and item.get("bleed") == "true" and w < base.width * 0.4:
             violations.append(
                 f"{item.get('id')}: bleed 只用于满幅答案（当前宽 {w}/{base.width}）；"
                 f"普通空贴边应扩格子，不能靠 bleed 绕过")
-        if item.get("type") != "figure" and item.get("bleed") != "true":
+        if snap and item.get("type") != "figure" and item.get("bleed") != "true":
             geom = ink_geometry(crop)
             if geom:
                 ix0, iy0, ix1, iy1, _ = geom
@@ -181,7 +184,7 @@ def cmd_refine(args) -> int:
                         f"{item.get('id')}: 墨迹贴住裁框边（{ix0},{iy0})-({ix1},{iy1})，"
                         f"可能被切边或带进邻行；回精裁扩/缩框，确实满幅才写 bleed=true")
         crop = trim_white(crop, thresh=args.thresh, pad=args.pad)
-        if item.get("type") != "figure":
+        if snap and item.get("type") != "figure":
             bands = ink_bands(crop)
             expected = max(1, int(item.get("lines") or 1))
             if len(bands) > expected:

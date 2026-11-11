@@ -1,27 +1,48 @@
-# 两遍复核提示词
+# 整页全局校验提示词
 
-区段初读是 pass=1，子空复读是 pass=2。你只对子空拼图做复读，按空号与区段初读比对；区段初读不在你上下文里，避免抄。
+你是识别的第三步，由主链路执行。区段 subagent 已经给出逐块转录与块级判定，你负责整页看一次、把有疑虑的块裁决掉、把结论落成 `verify`。
 
 ## 步骤
 
-1. 按块清单逐块看图，写下你的读法，格式与 `transcribe` schema 相同，写到 `transcribe-pass2/`。
-2. 跑比对脚本：
-   ```
-   python scripts/compare_passes.py --run runs/<ts> --student <姓名> --page 1 \
-     --pass1 02-scan/<姓名>/transcribe-pass1/page1.xml \
-     --pass2 02-scan/<姓名>/transcribe-pass2/page1.xml \
-     --out 02-scan/<姓名>/verify/page1.xml --write
-   ```
-3. 差异分三类：字符级（同音、形近、上下标）、结构级（分式、根式、图形）、缺失（块被切或漏识别）。
-4. 比对先做标点归一：空白、句号、逗号、括号、引号、分号、冒号、问号、叹号不参与比对，只剩实质字符与 `= + - → ⇌ ↑ ↓` 时算一致；实质字符不同仍报差异，不静默放过。
-5. 作图题按 `paper.xml` 的 `kind="draw"` 或题干含“画出/作图/示意图/虚线框”识别，按要素比对（关键标注、方向、连接关系等），两边都有算一致，不逐字比 caption。
-6. 需要人裁决时生成 `02-scan/裁决表.md`，列空号、两遍文本和「最终读法」；老师填完后同时回填 pass1/pass2，重跑比对到所有页 100%。
-7. 逐块回看小图：编号在不在、笔画有没有贴边、多行分式有没有被切掉上半截，最后一行与最终表达式是否在块内。以图为准。图表块按 `crop-protocol.md` 的 L3 检查坐标轴、刻度、单位、图例、表头、箭头与图形端部；切了就回精裁，不靠转录补全。
-8. 差异块写 `decision`：
-   - `resolved`：看图能确定哪遍对，`reason` 写依据。
-   - `needs-human`：两遍都说得通，保留两遍文本与截图，交老师裁。
-   - `recheck-crop`：块被切，回精裁。
+1. 出整页叠框：
+
+```
+python skill/scripts/overlay_boxes.py --run runs/<ts> --student <姓名> --page <页>
+```
+
+把 `overlay-p<页>.png` 一次看完，不逐块分别问。只看四件事：
+
+- 有没有漏块：每道题、每个作答区都在。
+- 相邻块有没有重叠或串行：同一行两个空不能被切成一个，也不能互相压边。
+- 多行作答的块有没有把最后一行、最终表达式切在外面。
+- 配图、画图块有没有切到边框、箭头、标注。
+
+2. 只回“哪些编号不对”。对 subagent 报 `cut` 的块，和你在叠框里看出问题的块，改 `work/grids-<学生>.json` 里对应的那一行格子，重跑 `fine_parts.py` 裁这一段，再让该区段只重读这几块；其他块不动，也不重读整页。
+
+3. 逐块裁决，写 `work/decisions-<学生>-p<页>.json`：
+
+```json
+{"19(3)②": {"decision": "recheck-crop", "reason": "右括号贴边，格子右扩 10px 后重裁"},
+ "20(4)": {"decision": "resolved", "reason": "回看小图，‘两组峰’完整，非邻行"}}
+```
+
+`decision` 只取：
+
+- `resolved`：回看小图能定，`reason` 写依据。
+- `recheck-crop`：块被切，已回细裁重裁。
+- `needs-human`：图上两种读法都成立，保留读法与截图，交老师裁。
+
+4. 汇总：
+
+```
+python skill/scripts/pack_verify.py --run runs/<ts> --student <姓名> --page <页> \
+  --decisions work/decisions-<学生>-p<页>.json
+```
+
+每块落一条 `verify/page<页>.xml`；没有 flag 也没有裁决记录的块记 `consistent`，其余按你的裁决写。退出码 2 表示还有未决块。
+
+5. 空号完整性用 `validate_parts.py` 查。跨页大题在本页只有部分小问时，`缺空` 是输入本身决定的，写进 `00-run.log`，不当作漏裁。
 
 ## 通过线
 
-一致率 100% 才进入判分。差异块全部进「需人工确认」并附两遍文本，由老师确认后继续；确认记录留在 `verify` XML 的 `reason` 里，不删差异项。
+`pack_verify.py` 退出码 0：未决块为零，每块有确定读法。整页叠框回看没有漏块、重叠、串行。需要升级时（某块反复判不准），让第二个 subagent 只看该块小图复读一遍，再用 `compare_passes.py` 比两份文本；这是抽检手段，不是必需环节。

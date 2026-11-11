@@ -30,7 +30,7 @@ CASES = {
     "transcribe": """<result schema="transcribe" version="1">
 <meta page="1" student="甲" pass="1"/><items><item id="b1"><text>答案</text></item></items><notes/></result>""",
     "verify": """<result schema="verify" version="1">
-<meta page="1" student="甲" pass="2" compared="pass-1"/><items><item id="b1" consistent="true" kind="char"><text pass="1">答案</text><decision>consistent</decision><reason>一致</reason></item></items><notes/></result>""",
+<meta page="1" student="甲" pass="1" compared="section-read+overlay"/><items><item id="b1" consistent="true" kind="char"><text pass="1">答案</text><decision>consistent</decision><reason>一致</reason></item></items><notes/></result>""",
     "score": """<result schema="score" version="1">
 <meta student="甲"/><items><item topic="1" blank="1" rule="r" max="2" got="2" basis="b"/></items><notes/></result>""",
     "analysis": """<result schema="analysis" version="1">

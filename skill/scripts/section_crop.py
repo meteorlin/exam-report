@@ -1,4 +1,8 @@
-"""区段裁图：给一张答题卡图 + paper.xml，直接出一个区段的块。
+"""区段粗裁（备用）：给一张答题卡图 + paper.xml，按题切出一个区段的线带候选。
+
+定位：只在主链路拿不到逐空细框时用作兜底。默认入口是 `fine_parts.py`：
+主链路直接给每个空的细框，不用线带候选。本脚本产出的主观题线带只是候选，
+必须整页确认并拆成逐空后才能进转录。
 
 用法：
   python section_crop.py --run runs/<ts> --image <page.jpg> --paper runs/<ts>/01-paper/paper.xml \

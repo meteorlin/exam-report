@@ -21,7 +21,9 @@ description: 把一份试卷与一批学生答题卡做成每个学生一份的�
 
 用户只说“从试卷抽题、解析这些学生的答题卡、分别给报告”时，默认按完整流程跑到每个学生一份报告并通过 `verify_pack`，不要停在试卷结构化或裁图阶段，也不要等用户逐步催。
 
-答题卡识别按“学生 × 区段”扁平并行：先跑 `plan_crops.py` 从 coarse 自动生成 `crop-plan.json`，主链路按清单给每个区段起一个 subagent，不需要人工指定哪道题在哪一页。各区段只裁自己那一段，主链路合并。不要依赖学生 agent 再派下一层；当前环境 subagent 只有一层委派，嵌套会退化成串行。
+答题卡识别走三步：网格读数、区段转录、整页校验。主链路只看 `grid_page.py` 出的一套网格图（1 张整页加若干分块图，分块图自带绝对坐标标签），一次读出每个空的格子并落 `work/grids-<学生>.json`，由 `fine_parts.py` 机械裁块；读数只有一次，不调测量或试裁工具反复校准，不自己切图放大，`check_reading.py` 会把自造切片抓出来。区段 subagent 拿到锁死的小图，只做转录和块级判定；主链路最后整页叠框回看一次，只改被报出来的块。不要退回“先粗候选、区段自己裁、再两遍比”的多次往返。
+
+区段按 `paper.xml` 的题组起：`type="choice"` 合成一个区段，每道主观题各一个区段；题号、题数从 `paper.xml` 取，不按固定题号写死。一个区段一个 subagent，扁平并行，不让 subagent 再派下一层。
 
 并行是硬要求，不允许串行回退：一个 task 必须一个 subagent；平台并发上限是 8 就分波，但不得让一个 agent 串行跑多个区段。不能启动 subagent 时直接报 `parallel unavailable` 并停止，不准退回串行。主链路必须写 `02-scan/dispatch.json`，每个 task 记录 `subagent`、`start`、`end`；没有 dispatch 记录，后续合并/verify 直接拒绝。
 
@@ -36,7 +38,7 @@ description: 把一份试卷与一批学生答题卡做成每个学生一份的�
 | 建立运行与登记输入 | 新批次开始，或只换输入 | 用户提供的卷面、答案、答题卡路径 | 运行目录、`inputs.json`、答案页图 | [00-run](workflow/00-run.md) |
 | 试卷结构化 | 只补或改试卷结构、答案有改动 | 卷面页图、答案页图 | `paper.xml`、按 L0 到 L3 裁好的图表、`figures.json` | [01-paper](workflow/01-paper.md) |
 | 题库抽取 | 新一年真题入库，或补全往年 | 用户提供的历年真题 PDF/DOCX | 用户指定题库目录下 `<年份>/paper.xml`、图表 | [01b-bank](workflow/01b-bank.md) |
-| 三步识别 | 只重识别某个学生或某一页 | `paper.xml`、答题卡图 | 按 L0 到 L3 裁的块与小图、两遍转录、`verify` | [02-recognition](workflow/02-recognition.md) |
+| 三步识别 | 只重识别某个学生或某一页 | `paper.xml`、答题卡图 | 网格图、`grids-<学生>.json`、锁死的逐空块与小图、每段一份 `transcribe-section`、`verify`、整页 `overlay` | [02-recognition](workflow/02-recognition.md) |
 | 判分 | 只重判某个学生或某个空 | `paper.xml`、转录 | `score.xml`、`scores.json` | [03-score](workflow/03-score.md) |
 | 归因与配题 | 只补错因或变式 | `scores.json`、`paper.xml` | `analysis.xml`（含聚类） | [04-analysis](workflow/04-analysis.md) |
 | 报告 | 只重渲染，或改文案 | `scores.json`、`analysis`、`paper.xml`、块 | `report.xml`、每生一份 `05-report/<姓名>/report.html` | [05-report](workflow/05-report.md) |

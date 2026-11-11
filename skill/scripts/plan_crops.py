@@ -1,10 +1,12 @@
-"""从 coarse 产物自动生成答题卡裁图任务清单。
+"""从整页 coarse 生成区段派发清单，供主链路按清单起 subagent。
+
+定位：`02-recognition.md` 第二步。任务单位是「学生 × 页 × 区段」，subagent 拿到的是
+主链路已经裁好的逐空小图，只转录与判块，不自己裁图。
 
 用法：
   python plan_crops.py --run runs/<ts>
 
 输出：02-scan/crop-plan.json
-每个任务是一页上的一个区段，主链路按清单直接派 subagent，不需要人工指定题目。
 """
 from __future__ import annotations
 
@@ -46,18 +48,20 @@ def main() -> int:
             source = meta.get("source") or ""
             groups: dict[str, list[str]] = {}
             for it in root.findall("items/item"):
-                topic = it.get("topic") or ""
+                topic = (it.get("topic") or "").strip()
                 if not topic:
                     continue
-                section = "choice" if topic.isdigit() and 1 <= int(topic) <= 16 else f"Q{topic}"
+                if topic == "choice" or (topic.isdigit() and 1 <= int(topic) <= 16):
+                    section = "choice"
+                else:
+                    section = topic
                 groups.setdefault(section, []).append(it.get("id"))
             for section, ids in groups.items():
-                qno = "1-16" if section == "choice" else section[1:]
                 blanks = []
                 for q in q_blanks:
                     if section == "choice" and q.isdigit() and 1 <= int(q) <= 16:
                         blanks += q_blanks[q]
-                    elif section != "choice" and q == qno:
+                    elif section != "choice" and q == section:
                         blanks += q_blanks[q]
                 tasks.append({
                     "id": f"{student_dir.name}-p{page}-{section}",
@@ -67,7 +71,7 @@ def main() -> int:
                     "source": source,
                     "coarse_ids": ids,
                     "blanks": blanks,
-                    "points": q_points.get(qno, "") if section != "choice" else "44",
+                    "points": "44" if section == "choice" else q_points.get(section, ""),
                 })
     out = run_dir / "02-scan" / "crop-plan.json"
     write_json(out, {"version": 1, "tasks": tasks})

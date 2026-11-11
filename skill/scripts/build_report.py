@@ -35,8 +35,9 @@ def load_refine(run_dir: Path, student: str) -> dict[str, dict]:
 
 
 def load_pass1(run_dir: Path, student: str) -> dict[str, str]:
+    """区段转录：一段一份 transcribe-section-*.xml，按空 id 汇总成逐块文本。"""
     out = {}
-    for p in sorted((run_dir / "02-scan" / student / "transcribe-pass1").glob("*.xml")):
+    for p in sorted((run_dir / "02-scan" / student).glob("transcribe-section-*.xml")):
         root = etree.parse(str(p)).getroot()
         for it in root.findall("items/item"):
             t = it.findtext("text") or ""
@@ -53,9 +54,11 @@ def load_alerts(run_dir: Path, student: str, blocks: dict[str, dict],
     for p in sorted((run_dir / "02-scan" / student / "verify").glob("*.xml")):
         root = etree.parse(str(p)).getroot()
         for it in root.findall("items/item"):
+            if it.get("consistent") != "false":
+                continue
             bids = [b for b in block_map.get(it.get("id"), []) if b in blank_topic]
             decision = it.findtext("decision") or ""
-            reason = (it.findtext("reason") or "两遍读法不同").strip()
+            reason = (it.findtext("reason") or "区段转录与整页回看不一致").strip()
             alerts.append({
                 "topic": blank_topic.get(bids[0], "") if bids else "",
                 "blank": "；".join(bids) or it.get("id"),
@@ -63,7 +66,7 @@ def load_alerts(run_dir: Path, student: str, blocks: dict[str, dict],
                 "note": f"{decision}：{reason}",
             })
     alerted = {a["block"] for a in alerts}
-    for p in sorted((run_dir / "02-scan" / student / "transcribe-pass1").glob("*.xml")):
+    for p in sorted((run_dir / "02-scan" / student).glob("transcribe-section-*.xml")):
         root = etree.parse(str(p)).getroot()
         for it in root.findall("items/item"):
             if it.get("id") in alerted:
@@ -208,7 +211,7 @@ def main() -> int:
     meta = etree.SubElement(root, "meta", paper=args.paper_name,
                             generated=generated,
                             full=f"{full:g}", students=str(len(scores["students"])),
-                            recognition="每个精裁块独立识别两遍，逐块比对，差异逐块看小图裁决后进入判分")
+                            recognition="主链路逐空细裁并锁死裁图，区段转录逐块判裁图可用性，整页叠框回看后逐块裁决再进入判分")
     items = etree.SubElement(root, "items")
 
     for sid, s in scores["students"].items():

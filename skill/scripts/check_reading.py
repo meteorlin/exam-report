@@ -1,14 +1,14 @@
-"""读数合规检查：work/ 下只允许网格图工具与拼图工具产出的图，出现自造切片即失败。
+"""读数合规检查：work/ 下只允许拼图工具产出的图，出现自造切片即失败。
 
-定位：`02-recognition.md` 第一步读数之后、落库之前各跑一次。主链路乱切片、乱画辅助图
+定位：`02-recognition.md` 横带读数之后、落库之前各跑一次。主链路乱切片、乱画辅助图
 时会在这里被抓到，避免读数退化成多轮测量。
 
 用法：
   python check_reading.py --run runs/<ts>
 
 允许的文件：
-  work/grid-*.png               grid_page.py 产出的整页网格图与分块图
-  work/sheets/*.png             fine_parts.py 产出的逐空拼图
+  work/sheets/*.png             sheet_structure.py / fine_parts.py 产出的拼图
+  work/grid-*.png               旧网格兜底流程的整页网格图与分块图
 退出码：0 合规；2 出现自造图。
 """
 from __future__ import annotations
@@ -48,9 +48,9 @@ def main() -> int:
         print("self-made:")
         for rel in stray:
             print(f"  {rel}")
-        print("这些图不是 grid_page.py 或 fine_parts.py 产出的；删掉，改用网格图分块读数")
+        print("这些图不是 page_layout.py / sheet_structure.py 产出的；删掉，改用横带拼图读数")
         return 2
-    print("work/ 只有网格图与拼图，读数合规")
+    print("work/ 只有拼图，读数合规")
     return 0
 
 

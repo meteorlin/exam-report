@@ -1,9 +1,9 @@
 """公共工具：路径、日志、计时、资源采样、文本与公式处理。
 
 设计约束：
-- 只读用户给定输入与本轮 run；路径由参数或 `CHEM_PROJECT_ROOT` 决定，不假设固定数据目录。
+- 只读用户给定输入与本轮 run；路径由参数或 `EXAM_PROJECT_ROOT` 决定，不假设固定数据目录。
 - 计时用单调时钟；内存/CPU 按秒采样，记录峰值与平均值。
-- 公式用轻量标记存储：X^{2+}、A_2、10^{-2.89}，渲染时转 <sup>/<sub>。
+- 公式用轻量标记存储：X^{2}、A_2、10^{-2.89}，渲染时转 <sup>/<sub>。
 """
 from __future__ import annotations
 
@@ -30,12 +30,16 @@ def _default_root() -> Path:
     return SKILL_DIR.parent
 
 
-PROJECT_ROOT = Path(os.environ.get("CHEM_PROJECT_ROOT", _default_root())).resolve()
-# schema 随 skill 目录传播，不再依赖项目根；可用 CHEM_SCHEMA_DIR 覆盖。
-SCHEMA_DIR = Path(os.environ.get("CHEM_SCHEMA_DIR", SKILL_DIR / "schema")).resolve()
+def _env(name: str, default):
+    return os.environ.get(name) or default
+
+
+PROJECT_ROOT = Path(_env("EXAM_PROJECT_ROOT", _default_root())).resolve()
+# schema 随 skill 目录传播，不再依赖项目根；可用 EXAM_SCHEMA_DIR 覆盖。
+SCHEMA_DIR = Path(_env("EXAM_SCHEMA_DIR", SKILL_DIR / "schema")).resolve()
 RUNS_DIR = PROJECT_ROOT / "runs"
-# 默认数据目录：skill 所在文件夹的根目录下的 data/；可用 CHEM_DATA_DIR 覆盖。
-DATA_DIR = Path(os.environ.get("CHEM_DATA_DIR", PROJECT_ROOT / "data")).resolve()
+# 默认数据目录：skill 所在文件夹的根目录下的 data/；可用 EXAM_DATA_DIR 覆盖。
+DATA_DIR = Path(_env("EXAM_DATA_DIR", PROJECT_ROOT / "data")).resolve()
 
 
 def now_iso() -> str:
@@ -227,10 +231,10 @@ def formula_html(s: str) -> str:
 
 
 def norm_text(s: str) -> str:
-    """一致率比对用：去掉空白与全部标点，只比实质字符和学科符号。
+    """一致率比对用：去掉空白与全部标点，只比实质字符和符号。
 
     句号、逗号、括号、引号、分号、冒号、问号、叹号、中英文点号都不参与比对；
-    = + - → ⇌ ↑ ↓ 保留，因为它们是公式/方程式的实质内容。
+    = + - → ← ↑ ↓ 保留，因为它们是公式/表达式的实质内容。
     """
     s = s.replace("\u3000", " ")
     s = re.sub(r"\s+", "", s)
@@ -262,8 +266,8 @@ def find_run_dir(arg: str | None) -> Path:
         if cwd_p.exists():
             return cwd_p
         return PROJECT_ROOT / p
-    if os.environ.get("CHEM_RUN_DIR"):
-        return Path(os.environ["CHEM_RUN_DIR"])
+    if os.environ.get("EXAM_RUN_DIR"):
+        return Path(os.environ["EXAM_RUN_DIR"])
     candidates = sorted([p for p in RUNS_DIR.glob("*") if p.is_dir()])
     if not candidates:
         raise SystemExit("找不到运行目录，请用 --run 指定")

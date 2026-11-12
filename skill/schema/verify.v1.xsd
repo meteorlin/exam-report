@@ -44,6 +44,7 @@
                         <xs:simpleContent>
                           <xs:extension base="xs:string">
                             <xs:attribute name="pass" type="xs:integer" use="required"/>
+                            <xs:attribute name="empty" type="xs:boolean" use="optional"/>
                           </xs:extension>
                         </xs:simpleContent>
                       </xs:complexType>

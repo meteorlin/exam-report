@@ -11,10 +11,14 @@ import argparse
 import sys
 from pathlib import Path
 
-from lxml import etree
-from PIL import Image, ImageDraw, ImageFont, ImageOps
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
+
+from lxml import etree  # noqa: E402
+from PIL import Image, ImageDraw, ImageFont, ImageOps  # noqa: E402
+
 from common import PROJECT_ROOT, find_run_dir  # noqa: E402
 
 

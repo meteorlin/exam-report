@@ -12,9 +12,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PIL import Image, __version__ as PIL_VERSION
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
+
+from PIL import Image, __version__ as PIL_VERSION  # noqa: E402
+
 from common import (DATA_DIR, PROJECT_ROOT, PROJECT_ROOT as ROOT, log, sha256_file,
                     stage, write_json, iter_images)  # noqa: E402
 

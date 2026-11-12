@@ -11,13 +11,14 @@ from __future__ import annotations
 import argparse
 import base64
 import html
+import re
 import sys
 from pathlib import Path
 
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import find_run_dir, formula_html as fh, log, read_json, write_json  # noqa: E402
+from common import PROJECT_ROOT, find_run_dir, formula_html as fh, log, read_json, write_json  # noqa: E402
 
 CSS = """
 :root{--ink:#1d1d1f;--muted:#666;--line:#d8d8dc;--bg:#fff;--accent:#b3261e;--ok:#1b5e20;--soft:#f6f6f8}
@@ -58,12 +59,20 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 .shot img{max-width:100%;max-height:78mm;border:1px solid #ccc;padding:1.5mm;background:#fff}
 .practice{margin-top:3mm;border-top:1px dashed #bbb;padding-top:2.5mm}
 .practice .stem{font-size:10pt}
-.practice .sol{font-size:9.5pt;color:#222}
+.practice .stem-lead{margin:0 0 1.2mm}
+.practice .opt{margin:0.4mm 0;padding-left:1.35em;text-indent:-1.35em;line-height:1.65}
+.qstem{white-space:pre-line}
+.practice .sol{font-size:9.5pt;color:#222;white-space:pre-line}
 .gap{color:#8a4b00;font-size:9pt}
-.toc{font-size:10pt;color:var(--muted);line-height:1.9}
-.toc a{color:var(--accent);text-decoration:none;margin-right:4mm;white-space:nowrap}
+.toc{font-size:10pt;color:var(--muted);line-height:1.7;margin:2mm 0 1mm}
+.toc>b{color:var(--ink);font-weight:600;display:block;margin-bottom:0.8mm}
+.toc ul{list-style:none;margin:0;padding:0}
+.toc>ul>li{margin:0.2mm 0}
+.toc>ul>li>a{white-space:nowrap}
+.toc a{color:var(--accent);text-decoration:none}
 .toc a:hover{text-decoration:underline}
-.toc a::before{content:"→ "}
+.toc .toc-sub{list-style:decimal;margin:0.6mm 0 1mm 5mm;padding-left:7mm}
+.toc .toc-sub li{margin:0.2mm 0}
 h2[id],div[id]{scroll-margin-top:8mm}
 .small{font-size:8.5pt;color:var(--muted)}
 .ok{color:var(--ok)}
@@ -80,6 +89,36 @@ def heat_color(rate: float) -> str:
     g = int(90 + 120 * rate)
     b = int(85 + 70 * rate)
     return f"rgb({r},{g},{b})"
+
+
+OPT_RE = re.compile(r"(?:^|[：:；;])\s*([A-Z])\s*[.．、]\s*")
+
+
+def stem_html(text: str) -> str:
+    """题干里的选项标号拆成独立行，其余文字照抄。
+
+    analysis 的 practice/stem 是一个自由字符串，选项写在里面时会被
+    排成一段连排。这里按段首或「：」「；」后面的「标号＋标点」断行，只在标号
+    至少三个、连续递增且不重复时才拆（A,B,C 或 B,C,D 都算）。标号只取大写字母，
+    不对选项个数与字母范围做假设；正文里单独出现的字母不会被拆。
+    返回的是可直接嵌入 div 的 HTML 片段。
+    """
+    t = (text or "").strip()
+    marks = list(OPT_RE.finditer(t))
+    keys = [m.group(1) for m in marks]
+    if len(marks) < 3 or len(set(keys)) != len(keys):
+        return fh(t)
+    # 只认「连续递增」的同一族标号（A,B,C 或 B,C,D），避免把正文里的单个字母当选项
+    base = ord(keys[0])
+    if [ord(k) for k in keys] != list(range(base, base + len(keys))):
+        return fh(t)
+    lead = t[:marks[0].start(1)].rstrip("：:；;、 ")
+    out = [f'<div class="stem-lead">{fh(lead)}</div>'] if lead else []
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start(1) if i + 1 < len(marks) else len(t)
+        body = t[m.end():end].strip().rstrip("；;、 ")
+        out.append(f'<div class="opt"><b>{m.group(1)}．</b>{fh(body)}</div>')
+    return "".join(out)
 
 
 def read_paper(path: Path):
@@ -117,6 +156,7 @@ def read_practice(run_dir: Path, student: str) -> dict[str, dict]:
             "stem": p.findtext("stem") if p is not None else "",
             "answer": p.findtext("answer") if p is not None else "",
             "solution": p.findtext("solution") if p is not None else "",
+            "figure": p.findtext("figure") if p is not None else "",
         }
         for b in split_blanks(it.get("blank") or ""):
             out[b] = data
@@ -265,14 +305,17 @@ def main() -> int:
 <h1>{html.escape(focus or '')}{' ' if focus else ''}学情报告</h1>
 <p class="meta">{html.escape(meta.get('paper'))}</p>
 <p class="meta">生成时间 {html.escape(meta.get('generated'))}　卷面满分 {full:g} 分　学生 {cls['n']} 人　采分点为按题面估值，不是官方评分细则</p>
+<div class="banner"><b>识别方式：</b>题块与空号清单由 OCR 与 paper.xml 生成，主链路只按清单读文本；两遍独立读数比文本，清单覆盖对账兜住漏空，OCR 候选只做交叉提示。有疑虑的空全部列入下方「识别提醒」，附读法与截图供老师复核。识别只写图上看得见的内容，判分与识别分文件存放。</div>
 <nav class="toc"><b>目录</b>
-<a href="#s1">一、识别提醒</a>
-<a href="#s2">二、结论</a>
-<a href="#s3">三、逐问题拆解</a>
-<a href="#s4">四、接下来两周怎么练</a>
-{''.join(f'<a href="#c{i}">{html.escape(c["name"])}</a>' for i, c in enumerate(sorted(students[0]["clusters"], key=lambda x: -x["lost"]), start=1)) if focus and students else ''}
+<ul class="toc-main">
+<li><a href="#s1">一、识别提醒</a></li>
+<li><a href="#s2">二、结论</a></li>
+<li><a href="#s3">三、逐问题拆解</a>
+<ul class="toc-sub">{''.join(f'<li><a href="#c{i}">{html.escape(c["name"])}</a></li>' for i, c in enumerate(sorted(students[0]["clusters"], key=lambda x: -x["lost"]), start=1)) if focus and students else ''}</ul>
+</li>
+<li><a href="#s4">四、接下来两周怎么练</a></li>
+</ul>
 </nav>
-<div class="banner"><b>识别方式：</b>主链路把每个空裁成一块并锁死裁图，区段转录逐块读出内容并判这块图能不能用；整页叠框回看后，把切边、带邻行、两种读法都成立的块逐条裁决，才进入判分。有疑虑的块全部列入下方「识别提醒」，附读法与截图供老师复核。识别只写图上看得见的内容，判分与识别分文件存放。</div>
 <p class="small">本报告由逐空判分数据现算生成：总分、热力图、聚类表三处同源。截图取自答题卡精裁块，不是整页图。</p>
 <p class="small">样本说明：本批仅 {cls['n']} 名学生，统计结论只描述现象，不构成班级或教师层面的普遍判断。</p>
 </section>"""]
@@ -289,7 +332,7 @@ def main() -> int:
 <h2 id="s1">一、识别环节的提醒</h2>
 <p>下列位置识别不可靠或裁图有切边，已逐条裁决并写清位置；答题卡截图见对应错题卡。核对只改判分与归因，不改识别原文。</p>
 {alert_body}
-<p class="small">区段转录只有一遍，查不出这一遍自身的误读；同错风险由块级裁图判定、整页叠框回看与学科式复核兜底。本批未发现污染（图上没有而结果多出）的块。</p>
+<p class="small">两遍独立读数比的是文本，框由题块固定；清单覆盖查漏空，OCR 候选查分歧。两遍一致仍存疑的位置在「识别提醒」里单列，交老师复核。</p>
 </section>""")
 
     # 结论
@@ -377,6 +420,21 @@ def main() -> int:
         blank_answer = blank_meta.get("answer", w["answer"])
         practice = w["practice"]
         gap = f'<p class="gap">题库缺口：{fh(w["gap"])}</p>' if w["gap"] else ""
+        practice_fig = (practice.get("figure") or "").strip()
+        pfig_html = ""
+        if practice_fig:
+            pp = run_dir / practice_fig
+            if not pp.exists():
+                pp = PROJECT_ROOT / practice_fig
+            if pp.exists():
+                pfig_html = (f"<div class='shot'>{img_tag(pp)}</div>"
+                             "<div class='small'>变式题配图</div>")
+            else:
+                pfig_html = (f"<p class='small' style='color:#b3261e'>"
+                             f"变式题配图缺失：{fh(practice_fig)}</p>")
+        elif "图" in (practice.get("stem") or ""):
+            pfig_html = ("<p class='small' style='color:#b3261e'>"
+                         "变式题题干提到图，但没有配图；请从题库补图或改写题干。</p>")
         evidence = run_dir / w["evidence"] if w["evidence"] else Path("__missing__")
         fig_text = qq["stem"] + prompt + " ".join(v for _, v in qq["options"])
         need_fig = ("图" in fig_text) or ("如下" in qq["stem"]) or ("下列" in fig_text and "关系" in fig_text)
@@ -393,7 +451,7 @@ def main() -> int:
 <div class="item">
   <div class="head"><h4>第 {html.escape(q)} 题　{html.escape(w["blank"])}</h4>
   <span class="score">得分 {w["got"]:g}/{w["max"]:g}</span></div>
-  <div class="field"><span class="k">题干</span><div>{fh(stem)}</div></div>
+  <div class="field"><span class="k">题干</span><div class="qstem">{fh(stem)}</div></div>
   {f"<div class='field'><span class='k'>选项</span>{opts}</div>" if opts else ""}
   {fig_html}
   <div class="wrongbox"><span class="k">学生作答</span>　{fh(w["student_answer"]) or "（空答）"}</div>
@@ -402,7 +460,8 @@ def main() -> int:
   <div class="shot">{img_tag(evidence)}</div>
   <div class="practice">
     <h4>同类题训练（变式 {html.escape(w["variant"])}）</h4>
-    <p class="stem">{fh(practice["stem"])}</p>
+    <div class="stem">{stem_html(practice["stem"])}</div>
+    {pfig_html}
     <p class="field"><span class="k">答案</span>　{fh(practice["answer"])}</p>
     <p class="sol"><span class="k">过程</span>　{fh(practice["solution"])}</p>
     {gap}
@@ -426,7 +485,8 @@ def main() -> int:
 <div class="card cluster" id="c{ci}">
   <div class="head"><h3>{ci}. {html.escape(c["name"])}</h3>
   <span class="score">可提 {c["lost"]:g} 分</span></div>
-  <p class="sub">涉及 {html.escape("、".join(c["blanks"]))}；{fh(c["advice"])}</p>
+  <p class="sub">涉及空号　{html.escape("、".join(c["blanks"]))}</p>
+  <p class="sub">练习建议　{fh(c["advice"])}</p>
   {''.join(wrong_html(s, w) for w in members)}
 </div>""")
         rest = [w for w in s["wrongs"] if w["blank"] not in used]

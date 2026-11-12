@@ -16,14 +16,32 @@
 ## 做什么
 
 1. 按年份扫描用户给的真题目录，PDF 先读文字层，DOCX 直接读段落/表格/内嵌图片，扫描件才走 OCR。
-2. 每年按 `01-paper.md` 建一份 `paper.xml`，保留题干、选项、答案、采分点、考点。
-3. 图表按 `crop-protocol.md` 的卷面图表 L0 到 L3 裁到用户指定题库目录的 `<年份>/figures/`，写 `figures.json`。
+2. 每年按 `01-paper.md` 建一份 `paper.xml`，保留题干、选项、答案、采分点、考点；每页先跑 `page_layout.py paper` 拿题目区与图表候选。
+3. 图表先取版面候选 `F*`，再按 `crop-protocol.md` 的卷面图表 L1 到 L3 确认后裁到用户指定题库目录的 `<年份>/figures/`，写 `figures.json`。
 4. `04-analysis` 配题时按 `topic` 从题库检索；找不到同考点才写 `variant="none"` 和 `gap`。
+
+## 配图入库
+
+题库的图不能省。缺图的题库只能拿去出文字题，题干里"如图""如下曲线"的空就没法用。
+
+1. 图从**与 paper.xml 同一份源**取：DOCX 取内嵌图，PDF 取该 PDF 的页图 + `page_layout.py paper` 的图表候选后按 L1 到 L3 现裁。同一年的文字与图必须来自同一个文件，换源会同时错页码与错配图。
+2. DOCX 内嵌图按文档顺序绑到题号：一段题干之后、下一段题干之前的图归当前题。**表格里的图不能按位置绑**——表格在 docx 里的落点和正文可以错位，按位置绑会整组串题；要用表格自身的文字去和各题题干做锚点匹配，匹配不上就标未绑定，留给人看，不许硬绑。答案区（`【答案】`、`参考答案`、`解析`之后）的图是答案示意图，不是题图，一律不绑题号，计入 `unbound`。
+3. 每年写一份 `figures.json`：`file`、`question`、`bbox`、`sha256`、`source_image`、`binding`、`l3`，`source_image` 必须写成当轮真题源文件的路径。`binding` 写 `order` 或 `anchor`；`l3.reviewer` 写 `script` 或 `human`，脚本抽的图先记 `script`，人工回看后改 `human`。
+4. 未绑定的候选图数量与明细写进 `figures.json` 的 `unbound` / `unbound_detail`，随题库一起交付，作为待办而不是藏起来。
+5. 题干、选项或设问里出现「如图」「下图」「如下表」这类明确引用时，这道题必须有图；出现「曲线」「表格」「装置」「流程」这类提法时先提示人工确认，避免把「生产装置」这类普通名词误判成图。明确引用却补不到图的，在 `source.json` 的 `figure_waivers` 里按题号登记原因，作为已知缺口。
 
 ## 闸门
 
 1. 目录里每一年都有一份 `paper.xml`，没有跳年。
 2. 每年总分 100，空分合计与题分一致。
-3. 图表有 bbox、sha256、L3 记录。
-4. 题库放在跨轮资产位置，不随某次 run 冻结；报告只引用，不改题库。
+3. 图表有 `figures.json`、有文件、哈希对得上、`l3.status=pass`；`source_image` 指向本年真题源。
+4. 题干提到图/表的题必须有 `figure`，或在 `source.json` 的 `figure_waivers` 里登记；没登记就是漏图，阻断入库。
+5. 题库放在跨轮资产位置，不随某次 run 冻结；报告只引用，不改题库。
+6. 以上五条由脚本判，不靠人看：
+
+```
+python skill/scripts/bank_check.py --bank <题库目录>
+```
+
+退出码 0 才算入库。缺答案的空必须在 `source.json` 的 `answers_missing` 里逐条登记，否则阻断——登记了才是"已知缺口"，没登记就是"漏了"；配图缺口同理，登记在 `figure_waivers`。
 

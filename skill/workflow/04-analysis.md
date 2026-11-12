@@ -14,11 +14,12 @@
 ## 做什么
 
 1. 按 `../prompts/07-analysis.md` 写 `04-analysis/<姓名>/analysis.xml`。
-2. 一个错因一条 `item`：`topic`、`blank`、`kind`、`cause`、`evidence`、`variant`、`gap`，内嵌 `practice`（`stem`、`answer`、`solution`）。
+2. 一个错因一条 `item`：`topic`、`blank`、`kind`、`cause`、`evidence`、`variant`、`gap`，内嵌 `practice`（`stem`、`answer`、`solution`，可选 `figure`）。
 3. `blank` 可写多个空，用分号分隔；同一错因覆盖多个空时写在一起。
 4. `evidence` 指向真实存在的块 id，报告卡片用它取截图。
 5. 归因落到学生实际写法：选择题写他选了哪个、错在哪；主观题写错在第一步还是最后一步；空答写未作答。
 6. 配题先查跨年题库 `<题库>/<年份>/paper.xml`（用户提供的各年都要有）；按 `topic` 找同考点同题型变式，找不到同考点再自编，`gap` 写缺口说明。只做当前卷、不建题库，训练题就没有题源。训练答案必须给过程：列式、代入、结果、判断依据。
+7. 变式题带图时，把图从题库复制到 `04-analysis/figures/`，在 `practice/figure` 写相对运行目录的路径；题干提到图却没有图时，补图或改写题干，不留悬空引用。报告按 `practice/figure` 内嵌该图。
 
 ## 聚类
 
@@ -41,10 +42,11 @@ python skill/scripts/validate_xml.py runs/<ts>/04-analysis/<姓名>/analysis.xml
 2. 每个聚类只覆盖错空，`lost` 与逐空失分一致。
 3. 训练答案含过程，不是只给结论。
 4. 聚类名指向学生的问题，不是考点复述。
+5. 变式题题干提到图时，`practice/figure` 有真实存在的图；题图不得指向运行目录之外。
 
 ## 常见错误
 
-1. 归因写考点名。写成「学科平衡常数薄弱」不可用，要写「只会套半中和点公式，未用饱和溶液数据」。
+1. 归因写考点名。写成「该考点薄弱」不可用，要写「只会套一个固定公式，未用题设条件」。
 2. 同一空被两组聚类重复计入，导致可提分合计大于失分。
 3. 配题只换数字不换考点，或答案只给结果不给过程。
 

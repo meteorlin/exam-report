@@ -1,136 +1,124 @@
-# 网格读数、区段转录与整页校验
+# 题块与清单读数
 
 ## 单独运行
 
-前置：`01-paper/paper.xml` 与答题卡图；不需要判分或报告产物。可以只跑某个学生、某一页。
-命令：`grid_page.py`、`check_reading.py`、`fine_parts.py`、`merge_parts.py`、`make_brief.py`、`pack_verify.py`、`validate_parts.py`。
-产出：`work/grid-<学生>-p<页>.png`、`work/grids-<学生>.json`、`coarse-part-*.xml`、`refine-part-*.xml`、`blocks/<区段>/`、`work/sheets/`、`transcribe-section-<区段>.xml`、`verify/page<N>.xml`、`overlay-p<N>.png`。
-下游：03 判分读 `transcribe-section-*.xml` 与 `verify`，05 报告读块截图。
+前置：`01-paper/paper.xml` 已有题号、空号与设问；答题卡页图可读；OCR 与版面引擎都已部署。
+命令：`ocr_page.py`、`page_blocks.py`、`read_store.py`。
+产出：`02-scan/<学生>/layout-p<页>/regions.json`、`ocr-p<页>/ocr.json`、`blocks-p<页>/checklist-p<页>.json`（含 `subblanks` 与 `crosscheck`）、`blocks-p<页>/blocks/q<题号>.png`、`read-p<页>.json`、`coverage-p<页>.json`、`parts.json`、`transcribe-section-*.xml`、`verify/page<页>.xml`。
+下游：03 判分读 `read-p<页>.json` 或 `transcribe-section-*.xml`；05 报告读 `parts.json` 的题块截图。
 
 ## 目标
 
-主链路只看一张已经叠好网格与坐标标签的整页图，一次读出每个空的格子范围，脚本按格子机械裁块；区段 subagent 拿锁死的小图转录并判这块图能不能用；主链路最后整页叠框回看一次，只处理被报出来的问题块。
+主链路只做文本识别。题目定位、题块边界、空号清单由 OCR、`paper.xml` 与脚本决定；模型不输出任何像素坐标、带号、比例或框。
+
+先分清两个东西：
+
+1. OCR（PP-OCRv6 det+rec）：det 找文本行框，rec 读行内文字。手写答案也是文本行，所以“已填写的子空”由 OCR det 的行框发现；印刷题号、小问号、空标签也从这里来。
+2. 版面识别（PP-DocLayoutV2 Layout）：只给题块、表格、图、标题这类区域，粒度粗。答题卡上一道题常被并成一个区域（实测 31 个空只出 27 个区域），不能拿它找已填写子空；卷面图表才用它。
+
+这条链路里，OCR 负责“哪些行有字、写了什么”，`paper.xml` 负责“哪些空即使没字也要读”，Layout 不参与答题卡子空定位。
 
 ## 三步分工
 
 | 步 | 谁做 | 输入 | 产出 | 不许做 |
 | --- | --- | --- | --- | --- |
-| 一 读数 | 主链路 | 一张网格图、`paper.xml` | `grids-<学生>.json`、`refine-part-*.xml`、`blocks/`、`work/sheets/` | 不调测量或裁剪工具反复校准，不回看改框 |
-| 二 转录 | subagent，一区段一个 | 任务书、逐空拼图 | `transcribe-section-<区段>.xml` + 每块一条块级判定 | 不改格子、不读答案、不派下一层 |
-| 三 校验 | 主链路 | 全部块、转录、整页叠框图 | `verify/page<N>.xml`、定点回改记录 | 不用整页截图替代逐空小图 |
+| 一 版面、OCR、子空候选与题块 | 脚本 | 页图、`paper.xml` | `regions.json`、`ocr.json`、`subblanks`、`checklist-p<页>.json`、`blocks/q<题号>.png` | 不调模型，不改图，不写跨页固定坐标 |
+| 二 读数 | 模型，两遍独立 | 题块裁图、空号清单 | `work/read-<学生>-p<页>.json`、`-pass2.json` | 不写坐标，不跨题，不按答案补 |
+| 三 落库与对账 | 脚本 | 两遍读数、清单、OCR、Layout | `read-p<页>.json`、`coverage`、`parts.json`、`verify` | 不替模型改文本，不猜空号 |
 
-区段划分按 `paper.xml` 的题组：`type="choice"` 的题合成 `choice` 一个区段；每道 `type="blank"` 或 `type="draw"` 的题各一个区段。题号、题数从 `paper.xml` 取，不写死。
+## 第一步 版面、OCR、子空候选与题块
 
-## 第一步 网格读数
+```bash
+python skill/scripts/page_layout.py detect \
+  --image data/答题情况/<年份>/<学生>/<页>.jpg \
+  --out runs/<ts>/02-scan/<学生>/layout-p<页> --page <页>
 
-1. 出一套网格图，一页一套：
+python skill/scripts/ocr_page.py \
+  --image data/答题情况/<年份>/<学生>/<页>.jpg \
+  --out runs/<ts>/02-scan/<学生>/ocr-p<页> --page <页>
 
+python skill/scripts/page_blocks.py --run runs/<ts> --student <学生> --page <页> \
+  --image data/答题情况/<年份>/<学生>/<页>.jpg \
+  --ocr runs/<ts>/02-scan/<学生>/ocr-p<页>/ocr.json \
+  --regions runs/<ts>/02-scan/<学生>/layout-p<页>/regions.json \
+  --paper runs/<ts>/01-paper/paper.xml \
+  --out runs/<ts>/02-scan/<学生>/blocks-p<页>
 ```
-python skill/scripts/grid_page.py --run runs/<ts> \
-  --image data/答题情况/2025/<学生>/<页>.jpg --out work/grid-<学生>-p<页>.png
-```
 
-产出 1 张整页图加若干张分块图（默认按 `600,860` 均分成 2×2，1.6 倍放大、30px 重叠）。整页图看题目分布；每张分块图的上缘标 x、左缘标 y，数字都是原图像素坐标，所以读数只靠这套图，不需要自己再切、再放大。
+`ocr.json` 每行给 `text`、`score`、`bbox`、`polygon`。OCR 先做三件事：题号与小问号的锚点、空标签候选、候选文本；它不负责并排空定框，也不做最终判读。
 
-读数前先确认没有自造图：
+`page_blocks.py` 先抽子空，再切题块、对清单、交叉 Layout，做六件事：
 
-```
-python skill/scripts/check_reading.py --run runs/<ts>
-```
+1. 按 OCR 的题号行切题块：`17.(14分)`、`19.(14分)`、`20.(14分)` 这类行是边界；`续18` 是续页。
+2. 抽子空候选：OCR 里 `(1)`、`(3)①`、`③`、`(5)①` 这类标签行，连同标签后的文字，归到当前题号与小问，输出 `subblanks`。每条有 `id`、`text`、`rest`、`empty_candidate`、`anchor_y`、`score`。这是逻辑候选，不是裁图框；模型仍然读整块。
+3. 按“选择题”标题切选择题块。
+4. 从 `paper.xml` 生成这一页的空号清单；同一题、同一小问区间内的空都收，缺标签的也收（例如 18(2)），区间外的不收（例如第 1 页不收 18(4)）。
+5. 把子空候选对到空号，输出 `label_found`、`ocr_text`、`empty_candidate`。`empty_candidate` 只是提示，不是空答结论。
+6. 用 Layout 区域交叉验证：
+   - 每个题块必须被一个 Layout 文本区域覆盖；没有覆盖就记 `blocks_without_layout`。
+   - Layout 文本区域落在题目跨度内、却不属于任何题块，记 `uncovered_layout_regions`，提示可能漏题。
+   - Layout 的 `image`/`table`/`chart` 区域归到所在题块，记 `graphic_regions`；落在题块外的记 `graphics_outside_blocks`。
+   - 机器判据是 `crosscheck.ok`；三个列表都为空才为 true。
 
-`work/` 下只允许 `grid-*.png` 与 `sheets/*.png`；出现 `slice-*`、`zoom-*`、`xaxis-*` 这类自造切片就是读数退化成多轮测量，脚本退出码 2，删掉重来。
+子空候选只解决“有哪些子空、大概在哪一行”，不写进跨页固定坐标，也不拿来裁图；长作答仍由题块整块读，越界由模型标 `ambiguous`。Layout 只做题块与图表交叉，不用来找子空。题块漏检不会静默：清单里对应空号在读数里缺失，第三步的对账会失败。
 
-2. 一次读数。只看这一套网格图（整页图加全部分块图，一次看完），把每个空写成格子范围 `[c0, r0, c1, r1]`（0 起、闭区间），落到 `work/grids-<学生>.json`：
+## 第二步 逐块读数
+
+模型只看题块裁图，拿这一块的清单，按 [prompts/02-read.md](../prompts/02-read.md) 输出：
 
 ```json
-{"student": "某生", "page": 1, "step": 25,
- "source": "data/答题情况/2025/某生/1.jpg",
- "sections": {"17": [{"blank": "17(1)", "grid": [8, 35, 18, 38], "lines": 1},
-                     {"blank": "17(2)", "grid": [8, 38, 12, 41], "lines": 1}]}}
+{"student": "某生", "page": 1, "items": [
+  {"id": "17(1)", "text": "…", "empty": false, "flags": []},
+  {"id": "17(3)②", "text": "", "empty": true, "flags": []}
+]}
 ```
 
-3. 给框判据：
-   - 上下边界落在两行墨迹之间的空白；行距只有几像素时贴着本行笔画给，不要为了留白把邻行包进来。
-   - 同一行有两个空时按印刷题号切开，各给一块，不合并；相邻块可以共用边界，不能重叠。
-   - 印刷题号（`（4）`、`①`）留在块内，回看时靠它认块。
-   - 整段作答（多行推导、方程式、画图区）从一个空的第一行给到最后一行。
-4. 落库并裁块：
+要求：
 
-```
-python skill/scripts/fine_parts.py --run runs/<ts> --spec work/grids-<学生>.json
-```
+1. 清单里的每个空号恰好出现一次，不省略、不重复、不新增。
+2. 只允许 `id`、`text`、`empty`、`flags`；出现 `bbox`、`grid`、`span`、`bands` 等坐标字段直接判失败。
+3. 空答写 `"empty": true`，不要写“无”“未作答”“/”。空答是文本结果，不由像素判。
+4. 看不准写 `flags: ["ambiguous"]`，不猜；画图空写 `"empty": true, "flags": ["drawing"]`。
+5. 同一题块里的多个小问按清单顺序读，不把上一空的文字并到下一空。
+6. 两遍独立：第二遍不看第一遍 JSON，另起空上下文 subagent；两遍只比文本，框由题块固定。
 
-每块写 `snap="false"`：格子就是最终框，`crop.py` 不再按墨迹行带二次吸附，也不做贴边与行数判定，只按格子裁并去白边。脚本报阻断只有三种：格子超出原图、同段两块重叠、算出来的块短边小于 18px。
+## 第三步 落库与对账
 
-5. 合并整页、出派发清单、出任务书，直接进第二步：
-
-```
-python skill/scripts/merge_parts.py --run runs/<ts> --student <姓名> --page <页>
-python skill/scripts/plan_crops.py --run runs/<ts>
-python skill/scripts/make_brief.py --run runs/<ts> --student <姓名> --page <页> --section <区段>
+```bash
+python skill/scripts/read_store.py --run runs/<ts> --student <学生> --page <页> \
+  --read work/read-<学生>-p<页>.json \
+  --read2 work/read-<学生>-p<页>-pass2.json \
+  --checklist 02-scan/<学生>/blocks-p<页>/checklist-p<页>.json \
+  --blocks 02-scan/<学生>/blocks-p<页>
 ```
 
-这一步没有“看拼图改框”的循环：拼图是给区段 subagent 用的，主链路不在读数之后再回头调。
+脚本做六件事：
 
-### 读数纪律
+1. 形状校验：只收允许字段；出现坐标字段直接失败。
+2. 覆盖校验：清单里的空号必须全部出现，且只出现一次；缺失、重复、多余都失败。
+3. 两遍合并：都空记空；一空一有字记有字并进待复核；两遍文本不一致进待复核；一致才落定。
+4. OCR 交叉：`label_found` 时比 OCR 候选与模型文本；模型读空而 OCR 有候选、或两边文本不一致，写进 `coverage` 的提示，不静默改写。
+5. Layout 交叉：读 `checklist.crosscheck.ok`；不是 true 就失败，不进入判分。
+6. 写产物：规范 `read-p<页>.json`、`coverage-p<页>.json`、`parts.json`（所有空共用题块截图）、`transcribe-section-*.xml`、`verify/page<页>.xml`。
 
-1. 一次机会。主链路只读一遍这套网格图，读完就落库裁块；禁止用测量脚本、自造切片、临时叠框、逐块试裁去反复校准坐标。看不准的地方按“宁可贴边不包邻行”给，交给第二步的块级判定。
-2. 允许定点回改的只有两种情况：区段 subagent 报 `cut`，或整页叠框发现漏块、重叠、串行。这两种都只改 `grids-<学生>.json` 里对应的那一行，重跑该区段，不重读整页。
-3. 误差上限就是格距（默认 25px）。行距小于一格时，边界只能落在格线上，块可能带进邻行的一点点笔画；这类块由区段校验报 `cut`，主链路再定点改那一行格子。不要为了消除这点误差去放大重数。
+退出码 0 才进入判分；有覆盖错误、Layout 交叉未过或待复核时退出码 2。
 
-### 尺寸与数量
+## 时间预算
 
-单块短边不超过 400 像素、长边不超过 1200 像素；单页块数不超过 60，超限先查是不是把同一道题切碎。
-
-## 第二步 区段转录兼校验
-
-1. 派发：一个区段一个 subagent，扁平并行，不让 subagent 再派下一层。平台并发上限是 8 就分波，不得让一个 agent 串行跑多个区段；启动不了 subagent 时直接报 `parallel unavailable` 并停止。每个 task 的 `subagent`、`start`、`end` 写进 `02-scan/dispatch.json`，派发口径用 `validate_dispatch.py` 查。
-
-2. 任务书里写死本段拼图路径、空号清单、产出路径与判定要求。subagent 只读任务书，不读 SKILL/workflow。
-
-3. subagent 做两件事：
-   - 按空号写文本；空答写 `<text empty="true"/>`；不确定写 `flag`，`kind` 只取 `ambiguous` / `cut` / `missing`。
-   - 对每个块回一条块级判定：这块图能不能用，切了哪条边，有没有带进邻行。切了带 `flag kind="cut"`，写进 notes。
-
-4. 这是裁图质量的第一道闸：subagent 没报 `cut` 的块，主链路不再逐块复查。
-
-## 第三步 整页全局校验
-
-1. 整页叠框，一次看全部块：
-
-```
-python skill/scripts/overlay_boxes.py --run runs/<ts> --student <姓名> --page <页>
-```
-
-只回“哪些编号不对”，不逐块分别问。看四件事：框有没有漏、相邻块有没有重叠或串行、同一行的两个空有没有被切成一个、多行作答的最后一行有没有被切掉。
-
-2. 只改被报出来的块：把 `grids-<学生>.json` 对应那行的格子改掉，重跑 `fine_parts.py` 裁这一段，再让该区段只重读这几块。其他块的格子和转录都不动。
-
-3. 裁决与落盘：
-
-```
-python skill/scripts/pack_verify.py --run runs/<ts> --student <姓名> --page <页> \
-  --decisions work/decisions-<学生>-p<页>.json
-```
-
-`decisions` 里每条写 `decision` 与 `reason`：`resolved`（回看小图能定）、`recheck-crop`（切边，已改格子重裁）、`needs-human`（图上两种读法都成立，交老师）。脚本把每块写成 `verify/page<N>.xml`，未决块退出码 2。
-
-4. 空号完整性：
-
-```
-python skill/scripts/validate_parts.py --run runs/<ts> --student <姓名> --page <页>
-```
-
-跨页大题在本页只有部分小问时，`缺空` 是输入本身决定的，不当作漏裁；把这句话写进 `00-run.log` 与报告。
+1. OCR 单页 1.3 到 1.7 秒，Layout 单页约 0.6 秒（16 线程 CPU），都在识别开始时跑一次。
+2. 题块裁图、子空候选与清单生成是毫秒级。
+3. 模型按题块读，一页通常 2 到 5 块；两遍独立读，不读整页两遍。
+4. 不在读数阶段反复试裁、调框、放大；看不准写 `ambiguous`，不进第二轮裁图循环。
 
 ## 闸门
 
-1. 每页每道题的每个作答区都在块清单里，没有漏块；配图单独成块。
-2. 每个块都有格子与裁图，`fine_parts.py` 退出码 0（无超图、无重叠、无细条）。
-3. 每块一条转录加一条块级判定；`pack_verify.py` 退出码 0，未决块为零。
-4. 整页叠框回看没有漏块、重叠、串行；有问题的块都改过格子并重读过。
-5. 三步 XML 都过 xsd，`notes` 里每条问题都有处置结论。
+1. `page_layout.py detect`、`ocr_page.py`、`page_blocks.py` 都退出码 0；`checklist-p<页>.json` 的 `crosscheck.ok` 为 true。
+2. 每个学生每页有 `read-p<页>.json` 与 `work/read-<学生>-p<页>-pass2.json`，两遍都覆盖全部空号。
+3. `read_store.py` 退出码 0：没有缺失、重复、坐标字段，没有待复核。
+4. `verify/page<页>.xml` 的 `meta@compared` 为 `pass1-vs-pass2`，`consistent` 与实际一致。
+5. 每个空都有 `parts.json` 截图路径；题块截图存在。
+6. 三段 XML 过 xsd；`coverage-p<页>.json` 的 `ok` 为 true。
 
-## 抽检与升级
+## 旧链路
 
-单遍转录查不出自己的误读。对不放心的块，让第二个 subagent 只看该块小图复读一遍，用 `compare_passes.py` 比两份文本；它是抽检手段，不改变三步分工。
+`page_layout.py answer` 的横带、`sheet_structure.py` 的 `grid/span`、`grid_page.py`、`fine_parts.py` 已弃用，不再作为 OCR 的替代；只保留代码供旧 run 回溯，新 run 不混用。

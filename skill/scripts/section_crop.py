@@ -6,7 +6,7 @@
 
 用法：
   python section_crop.py --run runs/<ts> --image <page.jpg> --paper runs/<ts>/01-paper/paper.xml \
-    --student 李淼 --page 1 --section choice --roi "140 630 1000 170"
+    --student <学生> --page 1 --section <区段> --roi "140 630 1000 170"
 
 section 支持 choice / 17 / 18 / 19 / 20。输出：
   02-scan/<学生>/coarse-part-<section>.xml

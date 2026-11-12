@@ -14,8 +14,8 @@
 1. 读 `ReadMe.md` 的判据总表，逐条对照。
 2. 读 `06-review/packet.md`，确认机器检查结论。
 3. 打开 `05-report/<姓名>/report.html`，每个学生一份；核对三部分顺序、总分、热力图、聚类、错题卡，确认没有把其他学生的错题卡汇进来。
-4. 抽查三个错题卡：学生作答、标准答案、截图是否对得上；截图是否是精裁小图，块内是否只有本空（不能带进上一行、不能把本空切掉一半）。格子范围必须由主链路锁定，不能是 subagent 按文字描述自选。
-5. 抽查 `02-scan/<姓名>/verify` 的块级判定与裁决，确认 `cut`、`ambiguous` 没有被压下不报；对照 `overlay-p<页>.png` 看有没有漏块、重叠或串行。
+4. 抽查三个错题卡：学生作答、标准答案、截图是否对得上；截图是否是题块裁图（P0）或逐空小图（P1），不能是 subagent 按文字描述自选坐标。P0 同一题多个空共用题块图，需确认题块没漏小问。
+5. 抽查 `02-scan/<姓名>/checklist-p<页>.json`、`read-p<页>.json`、`coverage-p<页>.json` 与 `verify`：清单里每个空号在读数里恰好出现一次；空答（`empty=true`）都在清单里；`coverage` 的 `ok` 为 true；读数没有 `bbox/grid/span/bands` 等坐标字段。再抽查 OCR `empty_candidate` 与模型空答不一致的位置，确认已进复核。
 6. 检查 `01-paper/paper.xml` 的分值合计与答案；抽查 `01-paper/figures/` 与 `figures.json`，确认每条有 bbox、sha256、L3 检查项，图表没有切边、缺表头、缺坐标轴。
 7. 检查运行日志的时限、schema 版本、subagent 编号与并发数。
 

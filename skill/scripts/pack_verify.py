@@ -8,7 +8,7 @@
       [--decisions work/decisions-<学生>-p<页>.json]
 
 decisions 可选，形如：
-  {"18(4)": {"decision": "resolved", "reason": "回看小图，AD 完整，非邻行"},
+  {"3(1)": {"decision": "resolved", "reason": "回看小图，作答完整，未串行"},
    "19(3)②": {"decision": "recheck-crop", "reason": "右侧括号贴边，已扩格子重裁"}}
 
 判定规则：
@@ -25,9 +25,13 @@ import json
 import sys
 from pathlib import Path
 
-from lxml import etree
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
+
+from lxml import etree  # noqa: E402
+
 from common import find_run_dir, log  # noqa: E402
 
 KIND_OF_FLAG = {"missing": "missing", "cut": "structure", "ambiguous": "char"}
@@ -152,9 +156,17 @@ def main() -> int:
 
     total = max(1, len(blocks))
     pct = 100.0 * consistent_n / total
+    pass2 = False
+    bj = d / f"layout-p{args.page}" / "blanks.json"
+    if bj.exists():
+        try:
+            pass2 = bool(json.loads(bj.read_text(encoding="utf-8")).get("pass2_compared"))
+        except Exception:  # noqa: BLE001
+            pass2 = False
     meta = etree.Element("meta", attrib={
         "page": str(args.page), "student": args.student, "pass": "1",
-        "compared": "section-read+overlay", "consistent": f"{pct:.1f}"})
+        "compared": "pass1-vs-pass2" if pass2 else "pass1-only",
+        "consistent": f"{pct:.1f}"})
     root.insert(0, meta)
     notes = etree.SubElement(root, "notes")
     etree.SubElement(notes, "note").text = (

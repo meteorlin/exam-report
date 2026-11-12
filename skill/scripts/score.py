@@ -28,7 +28,7 @@ TOPIC_NAMES: dict[str, str] = {}
 def load_topics() -> dict[str, str]:
     if TOPIC_NAMES:
         return TOPIC_NAMES
-    path = Path(os.environ.get("CHEM_TOPICS", PROJECT_ROOT / "考点枚举表.csv"))
+    path = Path(os.environ.get("EXAM_TOPICS") or PROJECT_ROOT / "考点枚举表.csv")
     if path.exists():
         with open(path, encoding="utf-8-sig", newline="") as f:
             for row in csv.DictReader(f):
@@ -134,6 +134,36 @@ def main() -> int:
     score_files = sorted((run_dir / "03-score").glob("*/score.xml"))
     if not score_files:
         raise SystemExit("03-score 下没有 score.xml")
+
+    # 识别闸门：每一页都要有复核记录，且必须是两遍独立读数比出来的
+    scan = run_dir / "02-scan"
+    pages_of: dict[str, set[int]] = {}
+    for rp in scan.glob("*/refine-p*.xml"):
+        try:
+            pages_of.setdefault(rp.parent.name, set()).add(int(rp.stem.replace("refine-p", "")))
+        except ValueError:
+            continue
+    for rp in scan.glob("*/read-p*.json"):
+        try:
+            pages_of.setdefault(rp.parent.name, set()).add(int(rp.stem.replace("read-p", "")))
+        except ValueError:
+            continue
+    for stu, pgs in sorted(pages_of.items()):
+        for pg in sorted(pgs):
+            vp = scan / stu / "verify" / f"page{pg}.xml"
+            if not vp.is_file():
+                errors.append(f"{stu} 第{pg}页缺复核记录，先跑 pack_verify.py")
+                continue
+            try:
+                vroot = etree.parse(str(vp)).getroot()
+                compared = vroot.find("meta").get("compared") or ""
+            except Exception:  # noqa: BLE001
+                errors.append(f"{stu} 第{pg}页复核记录无法解析")
+                continue
+            if compared != "pass1-vs-pass2":
+                errors.append(
+                    f"{stu} 第{pg}页只做了一遍读数（compared={compared}）；"
+                    f"补第二遍独立读数并重跑 sheet_structure/pack_verify 后再判分")
 
     students = {}
     heat = []

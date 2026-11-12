@@ -9,7 +9,7 @@
 spec 每生一份，字段：
   student / page / source  必填
   step                     该生该页的格距，默认 25；也可以写在每个空上
-  sections: {"18": [{"blank": "18(4)", "grid": [c0, r0, c1, r1], "lines": 1,
+  sections: {"3": [{"blank": "3(1)", "grid": [c0, r0, c1, r1], "lines": 1,
                      "type": "work"}, ...], "choice": [...]}
   grid 是 0 起、闭区间的格子范围；`lines` 只作记录，不参与裁图。
 

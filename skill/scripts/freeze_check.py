@@ -4,8 +4,9 @@
   python freeze_check.py --run runs/<ts> [--window 60] [--interval 5] [--out 06-review/freeze.json]
 
 规则：
-- 窗口覆盖产物文件（01-06 目录，排除 06-review 评审记录本身与 00-run.log 之外无例外）。
-- 00-run.log 在调用前必须停写；脚本自身不在窗口内写运行目录。
+- 窗口覆盖产物文件（01-06 目录）；只排除评审记录 `06-review/`、运行日志 `00-run.log`
+  与审计报告 `00-watchdog.md`，其余文件都在清单里。
+- `00-run.log` 在调用前必须停写；`00-watchdog.md` 允许审计在冻结后重写，不影响定稿。
 - 任何一次变化重新计时；超时未稳定即失败。
 """
 from __future__ import annotations
@@ -43,7 +44,7 @@ def main() -> int:
     args = ap.parse_args()
 
     run_dir = find_run_dir(args.run)
-    excludes = {"06-review", "00-run.log"} | set(args.exclude)
+    excludes = {"06-review", "00-run.log", "00-watchdog.md"} | set(args.exclude)
 
     started = now_iso()
     attempts = 0

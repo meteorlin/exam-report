@@ -21,7 +21,7 @@ CASES = {
 <meta paper="p" source="s" full="100" pages="1"/>
 <items><question no="1" type="choice" points="2" page="1">
 <stem>题干</stem><option key="A">甲</option>
-<blank id="1" points="2" topic="T01"><answer>D</answer><rule>选择</rule></blank>
+<blank id="1" points="2" topic="K01"><answer>D</answer><rule>选择</rule></blank>
 </question></items><notes/></result>""",
     "coarse_partition": """<result schema="coarse_partition" version="1">
 <meta page="1" source="s"/><items><item id="p1-q1-work" type="work" topic="1" grid="0 0 3 3" grid_step="25"/></items><notes/></result>""",
@@ -34,12 +34,12 @@ CASES = {
     "score": """<result schema="score" version="1">
 <meta student="甲"/><items><item topic="1" blank="1" rule="r" max="2" got="2" basis="b"/></items><notes/></result>""",
     "analysis": """<result schema="analysis" version="1">
-<meta student="甲" paper="p"/><items><item topic="1" blank="1" kind="choice" cause="c" evidence="b1" variant="V1"><practice><stem>s</stem><answer>a</answer><solution>x</solution></practice></item></items><notes/></result>""",
+<meta student="甲" paper="p"/><items><item topic="1" blank="1" kind="choice" cause="c" evidence="b1" variant="V1"><practice><stem>s</stem><answer>a</answer><solution>x</solution><figure>04-analysis/figures/f.png</figure></practice></item></items><notes/></result>""",
     "report": """<result schema="report" version="1">
 <meta paper="p" generated="t" full="100" students="1" recognition="两遍"/>
 <items><student id="甲" total="50" lost="50">
 <cluster id="C1" name="n" topics="1" blanks="1" lost="50" advice="a"/>
-<wrong topic="1" blank="1" got="0" max="50" student_answer="x" answer="D" why="w" evidence="e.png" variant="V1"/>
+<wrong topic="1" blank="1" got="0" max="50" student_answer="x" answer="D" why="w" evidence="e.png" variant="V1"><practice><stem>s</stem><answer>a</answer><solution>x</solution><figure>04-analysis/figures/f.png</figure></practice></wrong>
 </student><summary students="1" avg="50" max="50" min="50"/></items><notes/></result>""",
 }
 
@@ -54,7 +54,7 @@ def main() -> int:
         if got != want:
             failures.append(f"{name}: got={got!r} want={want!r}")
 
-    eq("formula sup", formula_html("X^{2+}"), "X<sup>2+</sup>")
+    eq("formula sup", formula_html("X^{2}"), "X<sup>2</sup>")
     eq("formula sub", formula_html("A_2"), "A<sub>2</sub>")
     eq("escape", formula_html("a<b"), "a&lt;b")
     eq("norm", norm_text("A, B（C）"), "abc")

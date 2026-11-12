@@ -20,7 +20,7 @@
 python skill/scripts/freeze_check.py --run runs/<ts> --window 60 --interval 5
 ```
 
-窗口 60 秒、每 5 秒采样一次修改时间与 SHA256；任何一次变化重新计时。`00-run.log` 与 `06-review` 不计入冻结清单，前者是运行日志，后者存放校验记录。
+窗口 60 秒、每 5 秒采样一次修改时间与 SHA256；任何一次变化重新计时。`00-run.log`、`00-watchdog.md` 与 `06-review/` 不计入冻结清单：前者是运行日志，后两者是审计记录，允许定稿后重写，不得反过来把冻结打破。
 
 3. 机器自检：
 

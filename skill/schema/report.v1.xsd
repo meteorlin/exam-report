@@ -49,6 +49,7 @@
                                 <xs:element name="stem" type="xs:string"/>
                                 <xs:element name="answer" type="xs:string"/>
                                 <xs:element name="solution" type="xs:string"/>
+                                <xs:element name="figure" type="xs:string" minOccurs="0"/>
                               </xs:sequence>
                             </xs:complexType>
                           </xs:element>

@@ -13,9 +13,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from lxml import etree
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
+
+from lxml import etree  # noqa: E402
+
 from common import find_run_dir  # noqa: E402
 
 

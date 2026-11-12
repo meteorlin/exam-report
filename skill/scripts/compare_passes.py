@@ -1,4 +1,4 @@
-"""两遍互检（可选）：抽检某一页时，把第二遍复读与区段转录逐块比文本，只报差异。
+﻿"""两遍互检（可选）：抽检某一页时，把第二遍复读与区段转录逐块比文本，只报差异。
 
 定位：不是必需环节。`02-recognition.md` 默认只做区段转录一遍加整页回看；
 对不放心的页或块，另起一个 subagent 只看小图复读，再用本脚本比。
@@ -44,42 +44,34 @@ def read_blocks(path: Path) -> dict[str, dict]:
     return out
 
 
-DRAW_GROUPS = ()
-
-
 def load_draw_blanks(run_dir: Path) -> set[str]:
-    """从 paper.xml 识别作图空，不按题号写死。"""
+    """作图空只认 paper.xml 里的 kind，不按题干关键词猜（换学科就失效）。"""
     path = run_dir / "01-paper" / "paper.xml"
     if not path.exists():
         return set()
     out = set()
     for q in etree.parse(str(path)).getroot().findall("items/question"):
+        if q.get("type") == "draw":
+            out.update(b.get("id") for b in q.findall("blank"))
         for b in q.findall("blank"):
-            prompt = b.get("prompt") or ""
-            if b.get("kind") == "draw" or any(k in prompt for k in ("画出", "作图", "示意图", "虚线框")):
+            if b.get("kind") in ("draw", "drawing"):
                 out.add(b.get("id"))
     return out
 
 
 def draw_same(a: dict, b: dict, draw_blanks: set[str]) -> bool:
-    """作图题按要素比对，不逐字比 caption。"""
+    """作图空按“两遍都非空”判，不逐字比标注文字。"""
     if a["blank"] not in draw_blanks:
         return False
-    if a["empty"] or b["empty"]:
-        return False
-    if not DRAW_GROUPS:
-        return True
-    for group in DRAW_GROUPS:
-        if not any(k in a["text"] and k in b["text"] for k in group):
-            return False
-    return True
+    return (not a["empty"]) and (not b["empty"])
 
 
 def kind_of(a: dict, b: dict) -> str:
+    """差异分型只看长度与空答，不认学科符号。"""
     if a["empty"] != b["empty"]:
         return "missing"
-    s = a["text"] + b["text"]
-    if any(t in s for t in ("=", "→", "⇌", "↑", "↓")):
+    la, lb = len(a["text"]), len(b["text"])
+    if abs(la - lb) >= 6 or max(la, lb) >= 3 * max(1, min(la, lb)):
         return "structure"
     return "char"
 

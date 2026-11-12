@@ -16,13 +16,27 @@ from pathlib import Path
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (PROJECT_ROOT, SCHEMA_DIR, find_run_dir, now_iso, read_json,
+from common import (DATA_DIR, PROJECT_ROOT, SCHEMA_DIR, find_run_dir, now_iso, read_json,
                     sha256_file, write_json)  # noqa: E402
 from validate_xml import validate_one  # noqa: E402
 from crop import ink_bands  # noqa: E402
 from PIL import Image  # noqa: E402
 
 FORBIDDEN = "Agent" + "不允许读取"
+
+
+def _resolve_any(rel: str, bases: list[Path]) -> Path | None:
+    """把登记路径解析成真实文件：绝对路径直查，相对路径依次试 run 与数据目录。"""
+    if not rel:
+        return None
+    p = Path(rel)
+    if p.is_absolute():
+        return p.resolve() if p.is_file() else None
+    for b in bases:
+        cand = b / p
+        if cand.is_file():
+            return cand.resolve()
+    return None
 
 
 def main() -> int:
@@ -87,8 +101,10 @@ def main() -> int:
             add(f"报告图片 base64 内嵌：{tag}", text.count("data:image") > 0, f"{text.count('data:image')} 张")
             add(f"报告为单文件 HTML：{tag}", not re.search(r"<link\b|@import", text, re.I), "无 link/@import")
             add(f"报告含三部分：{tag}", all(k in text for k in ("识别提醒", "结论", "逐问题拆解")), "")
+            # 「首页」按文档结构取：正文第一页到「一、识别提醒」之前，而不是按前 4000 字节猜
+            head = text.split('<h2 id="s1"', 1)[0] or text[:4000]
             add(f"报告首页写明识别方式：{tag}",
-                any(k in text[:4000] for k in ("区段转录", "整页回看", "两遍")), "")
+                any(k in head for k in ("区段转录", "整页回看", "两遍")), "")
         add("报告体积", True, "，".join(f"{p.name} {p.stat().st_size / 1024:.0f}KB" for p in html_paths), False)
     else:
         add("报告检查", False, "缺 05-report/report.html 或 05-report/<姓名>/report.html")
@@ -164,6 +180,34 @@ def main() -> int:
                 add("图表哈希与文件一致", not bad_hash, str(bad_hash[:6]))
                 add("图表 bbox 为原图四整数", not bad_box, str(bad_box[:6]))
                 add("图表 L3 全部通过", not bad_l3, str(bad_l3[:6]))
+
+                # 图必须从本轮登记的卷面页裁出来：换了来源整套页码与配图都可能错位
+                allowed: set[Path] = set()
+                inp = run_dir / "01-paper" / "inputs.json"
+                if inp.exists():
+                    try:
+                        registered = read_json(inp).get("paper", {}).get("pages", [])
+                    except Exception:  # noqa: BLE001
+                        registered = []
+                    for pg in registered:
+                        hit = _resolve_any(pg.get("path", ""), [run_dir, DATA_DIR])
+                        if hit:
+                            allowed.add(hit)
+                bad_src: list[str] = []
+                for ref in fig_refs:
+                    rec = by_file.get(ref)
+                    if not rec:
+                        continue
+                    src = (rec.get("source_image") or "").strip()
+                    if not src:
+                        bad_src.append(f"{ref}: 未登记 source_image")
+                        continue
+                    hit = _resolve_any(src, [run_dir, DATA_DIR])
+                    if hit is None:
+                        bad_src.append(f"{ref}: 来源图不存在 {src}")
+                    elif allowed and hit not in allowed:
+                        bad_src.append(f"{ref}: 来源图不在登记的试卷源内 {src}")
+                add("图表来源与登记的试卷源一致", not bad_src, str(bad_src[:4]))
         else:
             add("图表审计清单", True, "试卷未引用图表")
 
@@ -181,6 +225,29 @@ def main() -> int:
                 if not (it.get("grid") or it.get("quad") or it.get("angle")):
                     bad_geom.append(f"{rp.name}:{it.get('id')}")
     add("精裁块有 grid 或 quad/angle", not bad_geom, str(bad_geom[:8]))
+
+    # 6d) 变式题配图：practice/figure 必须在运行目录内，题干明确引用图时不能缺
+    bad_pfig, no_pfig = [], []
+    need_fig = re.compile(r"如图|下图|上图|图中|图示|曲线|示意图|装置图|流程图")
+    for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
+        try:
+            aroot = etree.parse(str(ap)).getroot()
+        except Exception:  # noqa: BLE001
+            bad_pfig.append(str(ap.relative_to(run_dir)))
+            continue
+        for it in aroot.findall("items/item"):
+            p = it.find("practice")
+            if p is None:
+                continue
+            fig = (p.findtext("figure") or "").strip()
+            if fig:
+                target = run_dir / fig
+                if not target.is_file():
+                    bad_pfig.append(f"{ap.parent.name}:{it.get('blank')}:{fig}")
+            elif need_fig.search(p.findtext("stem") or ""):
+                no_pfig.append(f"{ap.parent.name}:{it.get('blank')}")
+    add("变式题配图文件存在", not bad_pfig, str(bad_pfig[:5]))
+    add("变式题题干提到图时有配图", not no_pfig, str(no_pfig[:8]))
 
     bad_lines = []
     if scan_dir.exists():
@@ -200,21 +267,75 @@ def main() -> int:
                     bad_lines.append(f"{it.get('id')}:{got}>{expected}")
     add("块内行数与声明一致（无邻行）", not bad_lines, str(bad_lines[:8]))
 
-    # 7) 识别链路齐全：块、区段转录、整页回看、复核
+    # 7) 识别链路：优先查清单式读数；没有时才查旧横带链路
     scan = run_dir / "02-scan"
-    students = [p.name for p in scan.iterdir() if p.is_dir()] if scan.exists() else []
-    per = {}
-    for s in students:
-        sd = scan / s
-        per[s] = {
-            "blocks": len(list((sd / "blocks").rglob("*.png"))),
-            "transcribe": len(list(sd.glob("transcribe-section-*.xml"))),
-            "verify": len(list((sd / "verify").glob("*.xml"))),
-            "overlay": len(list(sd.glob("overlay-p*.png"))),
-        }
-    add("每个学生有块、区段转录、整页回看与复核",
-        all(v["blocks"] and v["transcribe"] and v["verify"] and v["overlay"] for v in per.values()),
-        str(per))
+    p0_reads = sorted(scan.glob("*/read-p*.json")) if scan.exists() else []
+    if p0_reads:
+        bad_cov, bad_keys, bad_verify, bad_parts, bad_layout = [], [], [], [], []
+        for rp in p0_reads:
+            stu = rp.parent.name
+            try:
+                page = int(rp.stem.split("-p")[-1])
+            except ValueError:
+                page = 0
+            cov = rp.parent / f"coverage-p{page}.json"
+            try:
+                c = read_json(cov)
+                if not c.get("ok"):
+                    bad_cov.append(f"{stu}:p{page}")
+            except Exception:  # noqa: BLE001
+                bad_cov.append(f"{stu}:p{page}:缺 coverage")
+            chk = rp.parent / f"blocks-p{page}" / f"checklist-p{page}.json"
+            try:
+                cross = (read_json(chk).get("crosscheck") or {})
+                if cross.get("ok") is not True:
+                    bad_layout.append(f"{stu}:p{page}:{cross.get('ok')}")
+            except Exception:  # noqa: BLE001
+                bad_layout.append(f"{stu}:p{page}:缺 checklist")
+            try:
+                items = read_json(rp).get("items") or []
+            except Exception:  # noqa: BLE001
+                items = []
+            if not items:
+                bad_cov.append(f"{stu}:p{page}:空读数")
+            for it in items:
+                if set(it) & {"bbox", "grid", "span", "bands", "box", "polygon"}:
+                    bad_keys.append(f"{stu}:p{page}:{it.get('id')}")
+            vp = rp.parent / "verify" / f"page{page}.xml"
+            if not vp.is_file():
+                bad_verify.append(f"{stu}:p{page}:缺 verify")
+            else:
+                try:
+                    if etree.parse(str(vp)).getroot().find("meta").get("compared") != "pass1-vs-pass2":
+                        bad_verify.append(f"{stu}:p{page}:compared")
+                except Exception:  # noqa: BLE001
+                    bad_verify.append(f"{stu}:p{page}:verify 不可解析")
+            try:
+                parts = read_json(rp.parent / "parts.json")
+                for bid, rel in parts.items():
+                    if not (run_dir / rel).is_file():
+                        bad_parts.append(f"{stu}:{bid}")
+            except Exception:  # noqa: BLE001
+                bad_parts.append(f"{stu}:p{page}:缺 parts")
+        add("清单式读数覆盖对账", not bad_cov, str(bad_cov[:6]))
+        add("清单式读数无坐标字段", not bad_keys, str(bad_keys[:6]))
+        add("清单式读数复核记录", not bad_verify, str(bad_verify[:6]))
+        add("清单式读数有题块截图", not bad_parts, str(bad_parts[:6]))
+        add("Layout 区域交叉验证", not bad_layout, str(bad_layout[:6]))
+    else:
+        students = [p.name for p in scan.iterdir() if p.is_dir()] if scan.exists() else []
+        per = {}
+        for s in students:
+            sd = scan / s
+            per[s] = {
+                "blocks": len(list((sd / "blocks").rglob("*.png"))),
+                "transcribe": len(list(sd.glob("transcribe-section-*.xml"))),
+                "verify": len(list((sd / "verify").glob("*.xml"))),
+                "overlay": len(list(sd.glob("overlay-p*.png"))),
+            }
+        add("每个学生有块、区段转录、整页回看与复核",
+            all(v["blocks"] and v["transcribe"] and v["verify"] and v["overlay"] for v in per.values()),
+            str(per))
 
     unresolved = []
     if scan.exists():
@@ -255,6 +376,20 @@ def main() -> int:
     add("冻结清单哈希复核", not changed, str(changed[:5]))
     add("定稿冻结通过", frozen.get("verdict") == "frozen" and not changed,
         f"files={frozen.get('files')} stable={frozen.get('stable_s')}s changed={len(changed)}")
+    # 冻结后新增的产物同样算改动；work/ 与 06-review/ 是过程与评审记录，不计。
+    extras = []
+    if frozen.get("manifest"):
+        manifest = set(frozen["manifest"])
+        for p in run_dir.rglob("*"):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(run_dir).as_posix()
+            if rel in manifest or rel.startswith(("06-review/", "work/")):
+                continue
+            if rel in ("00-run.log", "00-watchdog.md"):
+                continue
+            extras.append(rel)
+    add("冻结后没有新增产物", not extras, str(extras[:5]))
 
     blocking = [c for c in checks if c["blocking"] and not c["ok"]]
     packet = {

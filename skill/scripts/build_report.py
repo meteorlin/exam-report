@@ -45,6 +45,20 @@ def load_pass1(run_dir: Path, student: str) -> dict[str, str]:
     return out
 
 
+def load_reads(run_dir: Path, student: str) -> dict[str, str]:
+    """清单式读数的逐空文本；没有 refine 块时直接取 read-p*.json。"""
+    out = {}
+    for p in sorted((run_dir / "02-scan" / student).glob("read-p*.json")):
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        for it in data.get("items") or []:
+            text = str(it.get("text") or "").strip()
+            out[str(it.get("id"))] = text if not it.get("empty") else ""
+    return out
+
+
 def load_alerts(run_dir: Path, student: str, blocks: dict[str, dict],
                 blank_topic: dict[str, str]) -> list[dict]:
     alerts = []
@@ -90,8 +104,13 @@ def load_alerts(run_dir: Path, student: str, blocks: dict[str, dict],
     return uniq
 
 
-def extract_answer(block_text: str, blank: str, block_blanks: list[str]) -> str:
-    """从块文本里取出该空的作答。单空块直接取全文；多空块按小问标号或行序对齐。"""
+def extract_answer(block_text: str, blank: str, block_blanks: list[str],
+                   option_keys: list[str] | None = None) -> str:
+    """从块文本里取出该空的作答。单空块直接取全文；多空块按小问标号或行序对齐。
+
+    option_keys 是这道题在 paper.xml 里的选项键（<option key="…">），由数据传入；
+    传了就用它判断这一格写的是不是某个选项，不假定选项字母的范围与个数。
+    """
     import re
     text = block_text.strip()
     if not text:
@@ -99,8 +118,18 @@ def extract_answer(block_text: str, blank: str, block_blanks: list[str]) -> str:
     lines = [x.strip() for x in text.splitlines() if x.strip()]
 
     if blank.isdigit():
-        m = re.search(rf"(?<!\d){blank}\s*([A-D])", text)
-        return f"{blank}{m.group(1)}" if m else "（空答）"
+        keys = [k for k in (option_keys or []) if k]
+        pat = "|".join(re.escape(k) for k in keys) if keys else "[A-Z]"
+        m = re.search(rf"(?<!\d){re.escape(blank)}\s*({pat})", text)
+        if m:
+            return m.group(1)
+        # 横带转录通常只写选项本身、不带题号；整格就是一项时直接认。
+        # 只回选项本身，不拼题号——卡片标题已经有题号，拼上去会读成「4B」。
+        if keys and text in keys:
+            return text
+        if not keys and re.fullmatch(r"[A-Z]", text):
+            return text
+        return "（空答）"
 
     if len(block_blanks) <= 1:
         return "（空答）" if ("（空白）" in text and len(text) < 20) else " / ".join(lines)[:120]
@@ -171,6 +200,7 @@ def load_analysis(run_dir: Path, student: str) -> tuple[dict[str, dict], list[di
             "stem": p.findtext("stem") if p is not None else "",
             "answer": p.findtext("answer") if p is not None else "",
             "solution": p.findtext("solution") if p is not None else "",
+            "figure": p.findtext("figure") if p is not None else "",
             "evidence": it.get("evidence"),
         }
         for b in blank_list(it.get("blank")):
@@ -197,10 +227,13 @@ def main() -> int:
     paper_root = etree.parse(str(run_dir / "01-paper" / "paper.xml")).getroot()
     blank_answer: dict[str, str] = {}
     blank_topic: dict[str, str] = {}
+    blank_options: dict[str, list[str]] = {}
     for q in paper_root.findall("items/question"):
+        keys = [o.get("key") for o in q.findall("option") if o.get("key")]
         for bl in q.findall("blank"):
             blank_answer[bl.get("id")] = bl.findtext("answer") or ""
             blank_topic[bl.get("id")] = bl.get("topic") or ""
+            blank_options[bl.get("id")] = keys
 
     import re
     m = re.match(r"(\d{8})-(\d{4})", run_dir.name)
@@ -211,12 +244,13 @@ def main() -> int:
     meta = etree.SubElement(root, "meta", paper=args.paper_name,
                             generated=generated,
                             full=f"{full:g}", students=str(len(scores["students"])),
-                            recognition="主链路逐空细裁并锁死裁图，区段转录逐块判裁图可用性，整页叠框回看后逐块裁决再进入判分")
+                            recognition="OCR 与 paper.xml 生成题块和空号清单，主链路按清单逐块读文本，两遍独立比对，清单覆盖对账，OCR 候选只做交叉提示")
     items = etree.SubElement(root, "items")
 
     for sid, s in scores["students"].items():
         blocks = load_refine(run_dir, sid)
         texts = load_pass1(run_dir, sid)
+        direct = load_reads(run_dir, sid)
         parts = load_parts(run_dir, sid)
         reasons = load_score_reasons(run_dir, sid)
         by_blank, clusters = load_analysis(run_dir, sid)
@@ -232,15 +266,25 @@ def main() -> int:
             info = blocks.get(bid, {})
             blk = info.get("block", "")
             block_blanks = [b for b, i in blocks.items() if i["block"] == blk]
-            txt = extract_answer(texts.get(blk, ""), bid, block_blanks)
+            txt = extract_answer(texts.get(blk, ""), bid, block_blanks,
+                                 blank_options.get(bid))
+            if not txt or txt == "（空答）":
+                txt = direct.get(bid, "") or txt
             a = by_blank.get(bid, {})
             why = reasons.get(bid) or a.get("cause") or "见截图"
             ev = parts.get(bid) or (info.get("crop", "") if len(block_blanks) == 1 else "")
-            etree.SubElement(st, "wrong", topic=b["topic"], blank=bid,
-                             got=f"{b['got']:g}", max=f"{b['max']:g}",
-                             student_answer=txt, answer=blank_answer.get(bid, ""),
-                             why=why, evidence=ev,
-                             variant=a.get("variant") or "none", gap=a.get("gap") or "")
+            wa = etree.SubElement(st, "wrong", topic=b["topic"], blank=bid,
+                                  got=f"{b['got']:g}", max=f"{b['max']:g}",
+                                  student_answer=txt, answer=blank_answer.get(bid, ""),
+                                  why=why, evidence=ev,
+                                  variant=a.get("variant") or "none", gap=a.get("gap") or "")
+            if a and any(a.get(k) for k in ("stem", "answer", "solution", "figure")):
+                pr = etree.SubElement(wa, "practice")
+                etree.SubElement(pr, "stem").text = a.get("stem") or ""
+                etree.SubElement(pr, "answer").text = a.get("answer") or ""
+                etree.SubElement(pr, "solution").text = a.get("solution") or ""
+                if a.get("figure"):
+                    etree.SubElement(pr, "figure").text = a["figure"]
 
     # summary
     cls = scores["class"]

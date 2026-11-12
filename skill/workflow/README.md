@@ -6,17 +6,19 @@
 
 | 顺序 | 环节 | 单独运行需要的输入 | 产出 | 入口 |
 | --- | --- | --- | --- | --- |
-| 0 | 建立运行 | 用户给的试卷、答案、答题卡路径 | 运行目录、`inputs.json`、答案页图 | `00-run.md` |
+| 0 | 建运行前：部署版面引擎 | Python 3.11–3.14；联网或本地 MinerU 环境 | 项目根 `.exam-layout/mineru/` 的 venv、Layout 权重、`config.json` | `00-setup.md` |
+| 0a | watchdog 审计（每关一次） | 运行目录、各阶段产物 | `00-watchdog.md` 偏差表 | `00-watchdog.md` |
+| 0b | 建立运行 | 用户给的试卷、答案、答题卡路径 | 运行目录、`inputs.json`、答案页图 | `00-run.md` |
 | 1 | 试卷结构化 | 卷面页图、答案页图 | `paper.xml`、L3 通过的 `figures/`、`figures.json` | `01-paper.md` |
 | 1b | 题库抽取 | 用户给的历年真题 PDF/DOCX | 用户指定题库目录下 `<年份>/paper.xml`、图表 | `01b-bank.md` |
-| 2 | 三步识别 | `paper.xml`、答题卡图 | 主链路锁死的逐空块与小图、每段一份 `transcribe-section`、`verify`、整页 `overlay` | `02-recognition.md` |
+| 2 | OCR 题块、空号清单与逐块读数 | 答题卡图、`paper.xml`、可选 OCR | `ocr.json`、`checklist-p*.json`、题块图、`read-p*.json`、`coverage-p*.json`、`transcribe-section-*.xml` | `02-recognition.md` |
 | 3 | 判分 | `paper.xml`、区段转录 `transcribe-section-*.xml`（可选 `verify`） | `score.xml`、`scores.json` | `03-score.md` |
 | 4 | 归因与配题 | `scores.json`、`paper.xml` | `analysis.xml`（含聚类） | `04-analysis.md` |
 | 5 | 报告 | `scores.json`、`analysis`、`paper.xml`、块 | `report.xml`、每生一份 `05-report/<姓名>/report.html` | `05-report.md` |
 | 6 | 冻结与自检 | 已完成的运行目录 | `freeze.json`、`packet.md` | `06-freeze.md` |
 | 7 | 强校验 | 冻结后的运行目录 | `review-*.md` | `07-review.md` |
 
-提示词在 `../prompts/`，与环节一一对应；校验清单位于 `../templates/review-checklist.md`。故障排查与已知取舍见 `troubleshooting.md`。图表按 L0 到 L3 四级裁、答题卡逐空按网格一次读数，两个口径都写在 `crop-protocol.md`。
+提示词在 `../prompts/`，与环节一一对应；校验清单位于 `../templates/review-checklist.md`。故障排查与已知取舍见 `troubleshooting.md`。卷面图表先取版面候选再按 L1 到 L3 确认；答题卡按 OCR 题块、`paper.xml` 空号清单与两遍逐块读数，两个口径都写在 `crop-protocol.md`。
 
 ## 独立运行与串行
 
@@ -30,20 +32,23 @@
 1. 试卷输入可以是图片、PDF 或 DOCX，同一份只选一种；答题卡仍是图片目录，除图片外的文件不参与识别。答案 PDF 转图，转换记入 `00-run.log`。
 2. 识别只写图上看得见的。识别环节不读答案文件，答案与转录分开存放。
 3. 名为「Agent不允许读取」的目录不读、不写、不列，脚本里也不出现该路径。
-4. 单份材料五分钟。超时先查链路，不靠等待。
-5. 每轮新建 `runs/<时间戳>-<卷面标识>`，不复用旧产物。跨轮资产只有用户提供的考点枚举表、题库与本 skill；没有全局 `work/` 目录。每轮所有临时脚本、网格、叠框图、试裁图都放 `runs/<ts>/work/`，随这一轮一起丢弃。subagent 除用户给的输入、`skill/` 与当轮 `runs/<ts>/` 外看不到其他目录。
+4. 单份材料五分钟。OCR 单页 1.3 到 1.7 秒，题块裁图毫秒级，模型只读题块不读整页；全流程控制在 2 到 3 分钟；超时先查链路，不靠等待。
+5. 每轮新建 `runs/<时间戳>-<卷面标识>`，不复用旧产物。跨轮资产只有用户提供的考点枚举表、题库、本 skill 与项目根 `.exam-layout/mineru/` 的版面引擎；没有全局 `work/` 目录。每轮所有临时脚本、OCR 图、题块图、试裁图都放 `runs/<ts>/work/` 或 `02-scan/<学生>/`，随这一轮一起丢弃。subagent 除用户给的输入、`skill/` 与当轮 `runs/<ts>/` 外看不到其他目录。
 6. 模型输出一律 XML，按本 skill 的 `schema/` 校验；失败整体作废、按同一提示词重试一次，再失败记 `notes` 并停。
 
 ## 一次完整运行
 
-1. 在项目根执行 `00-run.md` 的登记命令，拿到运行目录。
-2. 按 `01-paper.md` 写试卷结构并校验。
-3. 对每个学生的每一页执行 `02-recognition.md` 的三步：主链路在一张网格图上一次读出全部空的格子、脚本按格子裁块、区段 subagent 转录兼判块、主链路整页叠框回看只改被报出来的块；卷面图表已在 01 按 L0 到 L3 裁好，02 不重复裁整页。
-4. 按 `03-score.md` 写逐空判分并汇总。
-5. 按 `04-analysis.md` 写归因、配题与聚类。
-6. 按 `05-report.md` 装配并渲染报告，看到一致性检查通过。
-7. 按 `06-freeze.md` 冻结并跑机器自检。
-8. 用户要求强校验时，按 `07-review.md` 起 watchdog 与两个空上下文 subagent。
+0. 接到需求先起 watchdog：语义审计 subagent 一个（按 `prompts/00-watchdog.md`），机器审计用 `watchdog.py --audit`。
+1. 首次使用先按 `00-setup.md` 部署版面引擎与 OCR；`layout_setup.py --check` 与 `ocr_setup.py --check` 都退出码 0 才继续。
+2. 在项目根执行 `00-run.md` 的登记命令，拿到运行目录。
+3. 按 `01-paper.md` 写试卷结构并校验；每页先跑 `page_layout.py paper` 拿题目区与图表候选。
+4. 对每个学生的每一页执行 `02-recognition.md`：`page_layout.py detect` 出 Layout 区域 → `ocr_page.py` 出 OCR 标签与子空候选 → `page_blocks.py` 先抽子空、再切题块、生成空号清单与题块图，并核对 Layout `crosscheck.ok` → 第一遍逐块读数 → 第二遍独立读数 → `read_store.py` 校验覆盖、合并两遍、交叉 OCR，写 `read-p<页>.json` 与 `verify`。OCR 与 Layout 都是必需步骤。
+5. 按 `03-score.md` 写逐空判分并汇总。
+6. 按 `04-analysis.md` 写归因、配题与聚类。
+7. 按 `05-report.md` 装配并渲染报告，看到一致性检查通过。
+8. 按 `06-freeze.md` 冻结并跑机器自检。
+9. 每个阶段闸门后跑一次 `watchdog.py --audit --stage <阶段>`，偏差清零再进下一步；交付前 `--stage 6` 必须退出码 0。
+10. 用户要求强校验时，按 `07-review.md` 起两个空上下文 subagent。
 
 每次修改产物后，冻结与评审都要重来；不要拿旧结论当新产物的通过结论。
 
@@ -51,23 +56,35 @@
 
 | 检查 | 判据 |
 | --- | --- |
+| watchdog | 每个阶段闸门后有一份 `00-watchdog.md`，四列齐全；交付前 `watchdog.py --audit --stage 6` 退出码 0 |
 | 格式 | 所有 XML 通过 xsd；单轮 schema 版本不混用 |
-| 识别 | 格子由主链路在网格图上一次读出、落 `grids-<学生>.json`；每块一条转录加一条块级判定；`pack_verify` 未决块为零，整页叠框回看无漏块、无串行 |
+| 版面 | 试卷 `page_layout.py paper` 退出码 0；答题卡 `page_layout.py detect` 与 `ocr_page.py` 退出码 0；`page_blocks.py` 退出码 0，`crosscheck.ok=true` |
+| 识别 | `read-p<页>.json` 覆盖清单全部空号，无重复、无坐标字段；`read_store.py` 退出码 0；`verify/page<页>.xml@compared` 为 `pass1-vs-pass2` |
+| 空答 | 空答由模型按清单写 `empty`，两遍文本不一致进复核；不像素判空，不按作答线判空；画图空标 `drawing` |
+| 两遍读数 | 每页 `verify/page<N>.xml@compared` 必须是 `pass1-vs-pass2`；只有一遍读数 `score.py` 拒绝出分 |
 | 判分 | 采分点合计等于题分；空答 0 分；判分与理由一致 |
 | 同源 | 总分、热力图、聚类表由逐题数据现算；总分加可提分等于 100 |
+| 配图来源 | `figures.json` 每条有 `source_image`，且落在 `inputs.json` 登记的试卷源内；换源即阻断 |
 | 交付 | 单文件 HTML，图片 base64 内嵌，断网可读 |
+| 题库 | `bank_check.py --bank <题库>` 退出码 0；缺答案的空必须在 `source.json` 登记 |
 | 冻结 | 60 秒窗口内修改时间与 SHA256 不变 |
 | 校验 | 两个空上下文 subagent 都无阻断项 |
 
 ## 产物落位
 
 ```
+<项目根>/.exam-layout/mineru/       # 首次部署，固定目录，不在 skill 内
+  venv/、models/MinerU-4_models_onnx/Layout/、OCR/、config.json
+
 runs/<时间戳>-<卷面标识>/
   00-run.log、00-env.json、00-run-summary.json
-  01-paper/paper.xml、answers/、pages/、inputs.json
-  02-scan/<姓名>/coarse-part-*.xml、refine-part-*.xml、coarse-p*.xml、refine-p*.xml、blocks/、
-                  transcribe-section-<区段>.xml、verify/page*.xml、overlay-p*.png
-  work/grid-<姓名>-p<页>.png、grids-<姓名>.json、sheets/、brief-*.md、decisions-*.json
+  01-paper/paper.xml、answers/、pages/、inputs.json、page-layout-p<页>/
+  02-scan/<姓名>/layout-p<页>/regions.json
+                  ocr-p<页>/ocr.json、ocr-overlay.png
+                  blocks-p<页>/checklist-p<页>.json、blocks.json、blocks/q<题号>.png、blocks/choice.png
+                  read-p<页>.json、coverage-p<页>.json、parts.json
+                  transcribe-section-*.xml、verify/page*.xml
+  work/read-<姓名>-p<页>.json、read-<姓名>-p<页>-pass2.json
   03-score/<姓名>/score.xml、scores.json、heatmap.csv、topics.csv
   04-analysis/<姓名>/analysis.xml
   05-report/report.xml、report.html、teacher.txt

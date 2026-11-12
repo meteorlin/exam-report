@@ -2,26 +2,36 @@
 
 ## 常见故障
 
+0. `layout_setup.py --check` 退出码 3。看输出里的 `reasons`：缺 venv 就重新部署，缺模型就 `--seed` 或手动放权重，runtime 导入失败就看 venv 的 pip 日志。不要用主环境的 python 直接 import mineru。
+0b. 主环境没有 numpy/Pillow/lxml。`page_layout.py`、`sheet_structure.py`、`validate_xml.py` 会自动换 `.exam-layout/mineru/venv` 的解释器重跑；如果没部署，先跑 `layout_setup.py`。
 1. 把步骤说明当成空。卷面「③第三步，合成II：……」没有作答线时不是空，不给分、不写进逐空表。
 2. 卡片展示错行。一个块含多个空时按空号取行，取不到写「（空答）」，不要用整块文本顶替某一空。
 3. 判分与归因不一致。卡片「为什么错」优先用该空 score 的 reason，不用聚类层的 cause。
 4. `pdftoppm` 报 log4cxx 日志错误但能出图。以输出文件是否存在为准，不用返回码判断。
 5. 裁剪块超限。短边超过 400 或长边超过 1200 时回精裁拆块，不缩图。
-6. 区段转录与整页回看不一致。先看小图裁决；笔画被切标 `recheck-crop` 回细裁重裁，不靠调阈值。
-6b. 主链路自造切片（`slice-*`、`zoom-*`、`xaxis-*`、`sl-*`）。这就是读数退化成多轮测量：先删掉这些图，跑 `check_reading.py` 确认 `work/` 只剩 `grid-*` 与 `sheets/*`，再用 `grid_page.py` 的分块图重读。分块图自带绝对坐标，本来就不需要自己切。
-7. 报告一致性检查失败。按脚本报的具体空号改 `report.xml` 或 `score.xml`，不手改 `scores.json`。
-8. 冻结反复失败。确认 `00-run.log` 已停写，watchdog 日志不要写进运行目录。
-9. 冻结后仍报通过。核对 `packet.md` 是否重算了哈希；只信 `freeze.json` 的 verdict 会漏掉冻结后的改动。
-10. 卡片贴了整页图或整块截图。题干图用 `question@figure` 或 `blank@figure`，按 `crop-protocol.md` 的卷面图表 L0 到 L3 裁；答题卡截图用 `part` 逐空裁，先跑 `crop.py parts`，不要拿整页或整块顶替。
-11. 图表切边、缺表头、缺坐标轴。L0 到 L2 只负责选中范围，L3 必须回看坐标轴两端、刻度、单位、图例、表头、D 行、箭头与图形端部；切了就扩 10 到 20px 重裁，最多两次。
-12. `figures.json` 缺项或哈希对不上。每张被 `paper.xml` 引用的图/表都要有一条，`file`、`bbox`、`sha256`、`l3.status`、`l3.checks`、`l3.adjustments` 齐全；`verify_pack.py` 的审计检查不过就不冻结。
+6. `ocr_page.py` 退出码 3。OCR 未部署或缺权重；02 不能跳过，先按 `00-setup.md` 的「必须：OCR」装 `ocr_setup.py`，再重跑。
+7. 题块漏题。`checklist-p<页>.json` 的空号数少于 `paper.xml`；先看 OCR 有没有题号行，再修 OCR 或题块边界；`--questions` 只用于限定范围，不能替代 OCR。漏题不能静默进判分。
+7b. `crosscheck.ok=false`。看三个列表：`blocks_without_layout` 是 OCR 题块没有 Layout 文本区域覆盖，`uncovered_layout_regions` 是 Layout 有文本区但没归到题块，`graphics_outside_blocks` 是图表区落在题块外。先修 OCR 题号行/题块边界；确认 Layout 误报后也要留记录，不能直接把 false 改成 true。
+8. 并排空漏一个。清单会列出两个空，模型只填了一个；`read_store.py` 的缺失检查会报出来，回 `prompts/02-read.md` 按清单逐空重读。仍分不开时标 `needs-human`，或对那一页人工裁一次；不建跨页固定坐标，不把 bbox 写进 skill。
+9. OCR 把手写公式、字母读错。OCR 只做候选与锚点；`ocr-diff` 只进提示，不改写模型读数。以模型两遍读数为准，存疑进复核。
+10. 某条带只有一条作答线、没有题号。正常：裁图时 `crop_top` 会向上带 34px 把题号包进来；若还是缺题号，说明题号没检到，回第一步重切。
+11. 版面模型把手写公式标成 `inline_formula`。只影响区域标签，不影响横带与框；不要按标签过滤空。
+12. 报告一致性检查失败。按脚本报的具体空号改 `report.xml` 或 `score.xml`，不手改 `scores.json`。
+13. 冻结反复失败。确认 `00-run.log` 已停写；`00-watchdog.md` 与 `06-review/` 已在冻结清单外，审计不要再往其他产物里写。
+14. 冻结后仍报通过。核对 `packet.md` 是否重算了哈希；只信 `freeze.json` 的 verdict 会漏掉冻结后的改动。
+15. 卡片贴了整页图或整块截图。题干图用 `question@figure` 或 `blank@figure`，按 `crop-protocol.md` 的卷面图表裁；答题卡截图用 `blocks/` 的逐空图，不要拿整页或整块顶替。
+16. 图表切边、缺表头、缺坐标轴。版面候选只是 L1；L3 必须回看坐标轴两端、刻度、单位、图例、表头、箭头与图形端部，切了就扩 10 到 20px 重裁，最多两次。
+17. `figures.json` 缺项或哈希对不上。每张被 `paper.xml` 引用的图/表都要有一条，`file`、`bbox`、`sha256`、`l3.status`、`l3.checks`、`l3.adjustments` 齐全；`verify_pack.py` 的审计检查不过就不冻结。
 
 ## 本轮踩过的坑
 
-1. 块格子整体偏上一行，转录把上一行的尾巴读进来，整页叠框也挂错块；`lines` 写小了还会把一块吸成十几像素的细条。按实测墨迹行带重数格子、重裁并回填 `lines` 后恢复。
-2. 卷面把合成路线的第三步写成步骤说明，首版误当 1 分的空，两名学生各被无据扣 1 分。试卷结构化必须逐页核对作答线。
-3. 卡片取行逻辑一度过度收紧，把有字迹的作答显示成空答。单空块取全文，多空块按标号或行序对齐，没找到该空的行才记空答。
-4. 报告重建会改写 `report.xml` 与 `report.html`，冻结必须重来；`verify_pack.py` 现在逐文件重算哈希，能发现过期的 freeze。
+1. 自由目测“哪些题空着”会漏并排空。实测一页 9 个空答只找到 7 个，漏的都是同一行第二条横线；改成按 `paper.xml` 清单逐空回答后 9/9 全中。空子空不需要检测，清单覆盖才是硬约束。
+2. OCR 能把只有标签、没有文字的横线读出来（`(1)`、`③`、`(5)①`），适合做空标签候选；但没有独立标签的第二条横线它给不出来，仍要靠清单提示模型分开。
+3. 18(2) 这类“清单 4 个、图上 3 条清楚系数线”的矛盾，P0 标 `needs-human`；需要逐空时对那一页人工裁一次，不建跨页固定坐标，不把 bbox 写进 skill。不靠模型猜，也不把 OCR 的 `452+30=34` 当答案。
+4. 题块整体偏上一行，转录带进上一题尾巴；回 `page_blocks.py` 调题号行或边距，或对该页重新 OCR，不改模型坐标。
+5. 卷面若把某一步写成说明文字而不是作答线，容易被误当成一个空并扣分。试卷结构化必须逐页核对作答线，按空号与分值合计复核。
+6. 卡片取行逻辑一度过度收紧，把有字迹的作答显示成空答。单空块取全文，多空块按标号或行序对齐，没找到该空的行才记空答。
+7. 报告重建会改写 `report.xml` 与 `report.html`，冻结必须重来；`verify_pack.py` 现在逐文件重算哈希，能发现过期的 freeze。
 
 ## 已知取舍
 

@@ -30,15 +30,15 @@
 
 ```bash
 python skill/scripts/page_layout.py detect \
-  --image data/答题情况/<年份>/<学生>/<页>.jpg \
+  --image <数据目录>/<年份>/<学生>/<页>.jpg \
   --out runs/<ts>/02-scan/<学生>/layout-p<页> --page <页>
 
 python skill/scripts/ocr_page.py \
-  --image data/答题情况/<年份>/<学生>/<页>.jpg \
+  --image <数据目录>/<年份>/<学生>/<页>.jpg \
   --out runs/<ts>/02-scan/<学生>/ocr-p<页> --page <页>
 
 python skill/scripts/page_blocks.py --run runs/<ts> --student <学生> --page <页> \
-  --image data/答题情况/<年份>/<学生>/<页>.jpg \
+  --image <数据目录>/<年份>/<学生>/<页>.jpg \
   --ocr runs/<ts>/02-scan/<学生>/ocr-p<页>/ocr.json \
   --regions runs/<ts>/02-scan/<学生>/layout-p<页>/regions.json \
   --paper runs/<ts>/01-paper/paper.xml \
@@ -77,8 +77,8 @@ python skill/scripts/page_blocks.py --run runs/<ts> --student <学生> --page <�
 
 1. 清单里的每个空号恰好出现一次，不省略、不重复、不新增。
 2. 只允许 `id`、`text`、`empty`、`flags`；出现 `bbox`、`grid`、`span`、`bands` 等坐标字段直接判失败。
-3. 空答写 `"empty": true`，不要写“无”“未作答”“/”。空答是文本结果，不由像素判。
-4. 看不准写 `flags: ["ambiguous"]`，不猜；画图空写 `"empty": true, "flags": ["drawing"]`。
+3. 空答写 `"empty": true`，不要写“无”“未作答”“/”。空答的定义是**该空没有任何可见作答**；图上写了字、画了图、标了箭头都不算空答。空答是文本结论，不由像素判。
+4. 看不准写 `flags: ["ambiguous"]`，不猜；画图空（`kind=drawing`）画了东西就写 `"empty": false, "text": "（作图）", "flags": ["drawing"]`，虚线框全空才写 `"empty": true, "flags": ["drawing"]`。
 5. 同一题块里的多个小问按清单顺序读，不把上一空的文字并到下一空。
 6. 两遍独立：第二遍不看第一遍 JSON，另起空上下文 subagent；两遍只比文本，框由题块固定。
 
@@ -102,6 +102,8 @@ python skill/scripts/read_store.py --run runs/<ts> --student <学生> --page <�
 6. 写产物：规范 `read-p<页>.json`、`coverage-p<页>.json`、`parts.json`（所有空共用题块截图）、`transcribe-section-*.xml`、`verify/page<页>.xml`。
 
 退出码 0 才进入判分；有覆盖错误、Layout 交叉未过或待复核时退出码 2。
+
+两遍不一致的空必须看放大图裁决，再用 `record_adjudication.py --cases <裁决清单>` 写回 `verify/page<页>.xml`（`decision=resolved`，并按逐空重算 `meta@consistent`）。裁决条目必须带裁图路径，没有裁图的裁决脚本直接拒收；裁决清单与裁图放 `06-review/adjudication/`。
 
 ## 时间预算
 

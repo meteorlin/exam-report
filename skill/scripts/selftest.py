@@ -17,11 +17,12 @@ from common import (PROJECT_ROOT, SCHEMA_DIR, find_run_dir, formula_html, norm_t
 from validate_xml import validate_one  # noqa: E402
 
 CASES = {
-    "paper": """<result schema="paper" version="1">
+    "paper": """<result schema="paper" version="2">
 <meta paper="p" source="s" full="100" pages="1"/>
 <items><question no="1" type="choice" points="2" page="1">
 <stem>题干</stem><option key="A">甲</option>
-<blank id="1" points="2" topic="K01"><answer>D</answer><rule>选择</rule></blank>
+<sub no="1">选出正确的一项</sub>
+<blank id="1" points="2" topic="K01" sub="1"><answer>D</answer><rule>选择</rule></blank>
 </question></items><notes/></result>""",
     "coarse_partition": """<result schema="coarse_partition" version="1">
 <meta page="1" source="s"/><items><item id="p1-q1-work" type="work" topic="1" grid="0 0 3 3" grid_step="25"/></items><notes/></result>""",

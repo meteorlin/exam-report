@@ -14,7 +14,7 @@
 1. 读本 skill 的 `workflow/README.md`「通过线」与 `templates/review-checklist.md`，逐条对照。
 2. 读 `06-review/packet.md`，确认机器检查结论。
 3. 打开 `05-report/<姓名>/report.html`，每个学生一份；核对三部分顺序、总分、热力图、聚类、错题卡，确认没有把其他学生的错题卡汇进来。
-4. 抽查三个错题卡：学生作答、标准答案、截图是否对得上；截图是否是精裁小图。
+4. 抽查三个错题卡：学生作答、参考答案、截图是否对得上；截图是否是精裁小图。
 5. 抽查 `02-scan/<姓名>/verify` 的块级判定与裁决，确认 `cut`、`ambiguous` 没有被压下不报；对照 `overlay-p<页>.png` 看有没有漏块、重叠或串行。
 6. 检查 `01-paper/paper.xml` 的分值合计与答案；抽查 `01-paper/figures/` 与 `figures.json`，确认每条有 bbox、sha256、L3 检查项，图表没有切边、缺表头、缺坐标轴。
 7. 检查运行日志的时限、schema 版本、subagent 编号与并发数。

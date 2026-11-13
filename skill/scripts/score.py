@@ -28,7 +28,15 @@ TOPIC_NAMES: dict[str, str] = {}
 def load_topics() -> dict[str, str]:
     if TOPIC_NAMES:
         return TOPIC_NAMES
-    path = Path(os.environ.get("EXAM_TOPICS") or PROJECT_ROOT / "考点枚举表.csv")
+    # 考点表由用户提供：EXAM_TOPICS 指定，或在项目根找第一个带「编号」列的 csv
+    env = os.environ.get("EXAM_TOPICS")
+    if env:
+        path = Path(env)
+    else:
+        path = next((c for c in sorted(PROJECT_ROOT.glob("*.csv"))
+                     if c.is_file()
+                     and "编号" in c.read_text(encoding="utf-8-sig", errors="ignore")[:200]),
+                    PROJECT_ROOT / "topics.csv")
     if path.exists():
         with open(path, encoding="utf-8-sig", newline="") as f:
             for row in csv.DictReader(f):
@@ -83,7 +91,7 @@ def build_template(paper_path: Path, student: str, out: Path):
              '  <items>']
     for bid, b in blanks.items():
         if b["kind"] == "choice":
-            basis = "与标准答案比对"
+            basis = "与参考答案比对"
         else:
             basis = "按采分点核对作答"
         lines.append(f'    <item topic="{b["topic"]}" blank="{bid}" rule="{b["question"]}题采分点" '

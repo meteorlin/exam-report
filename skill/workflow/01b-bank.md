@@ -1,47 +1,56 @@
-# 题库抽取
+# 01b 题库（四册）
 
-## 单独运行
+题库每一年一册：`<题库>/<年份>/paper.xml`（v2）+ `figures/`（题图）+ `figures/answers/`（答案图）
++ `figures.json` + `source.json`。结构、每空答案、空与小问的对应，全部由**模型读文本**产出，
+见 `prompts/01b-paper.md`；脚本只做抽取与校验。
 
-前置：用户提供历年真题 PDF/DOCX 的目录或文件清单。
-命令：对每年执行 `extract_paper.py`，再按 `01-paper.md` 结构化。
-产出：用户指定目录下 `<题库>/<年份>/paper.xml`、`<题库>/<年份>/figures/`、`<题库>/<年份>/source.json`。目录由用户给，skill 不预设项目根结构。
-下游：04 归因与配题从题库按考点取同考点变式。
+```bash
+# 1) 抽文本 + 导出图片（WMF/EMF 自动转 PNG；两张图分两个目录，互不覆盖）
+python skill/scripts/extract_paper_text.py --source <卷子.docx> --out work/<年>-text.txt \
+    --fig-dir 题库/<年>/figures/answers --question-source docx
 
-题库不能放在 `skill/` 下。skill 对加载它的模型是只读的，题库是可写、跨轮复用的用户数据，路径由用户指定，不进 skill、不进任何单次 run。
+# 2) 模型据文本写 题库/<年>/paper.xml（答案图引用 figures/answers/<文件>）
 
-## 目标
+# 3) 校验与绑图
+python skill/scripts/validate_xml.py --schema paper --file 题库/<年>/paper.xml
+python skill/scripts/bank_figures.py --bank 题库 --source-dir <真题目录>   # 只写 figures/，不动 figures/answers/
+python skill/scripts/bank_captions.py --bank 题库 --list work/caption-todo.txt
+python skill/scripts/bank_captions.py --bank 题库 --apply captions.json   # 模型写好的 caption
 
-把用户提供的各年真题都抽成可复用的题库，而不是只抽当前这一份。只抽当前卷，报告里的同类题训练就没有题源。
-
-## 做什么
-
-1. 按年份扫描用户给的真题目录，PDF 先读文字层，DOCX 直接读段落/表格/内嵌图片，扫描件才走 OCR。
-2. 每年按 `01-paper.md` 建一份 `paper.xml`，保留题干、选项、答案、采分点、考点；每页先跑 `page_layout.py paper` 拿题目区与图表候选。
-3. 图表先取版面候选 `F*`，再按 `crop-protocol.md` 的卷面图表 L1 到 L3 确认后裁到用户指定题库目录的 `<年份>/figures/`，写 `figures.json`。
-4. `04-analysis` 配题时按 `topic` 从题库检索；找不到同考点才写 `variant="none"` 和 `gap`。
-
-## 配图入库
-
-题库的图不能省。缺图的题库只能拿去出文字题，题干里"如图""如下曲线"的空就没法用。
-
-1. 图从**与 paper.xml 同一份源**取：DOCX 取内嵌图，PDF 取该 PDF 的页图 + `page_layout.py paper` 的图表候选后按 L1 到 L3 现裁。同一年的文字与图必须来自同一个文件，换源会同时错页码与错配图。
-2. DOCX 内嵌图按文档顺序绑到题号：一段题干之后、下一段题干之前的图归当前题。**表格里的图不能按位置绑**——表格在 docx 里的落点和正文可以错位，按位置绑会整组串题；要用表格自身的文字去和各题题干做锚点匹配，匹配不上就标未绑定，留给人看，不许硬绑。答案区（`【答案】`、`参考答案`、`解析`之后）的图是答案示意图，不是题图，一律不绑题号，计入 `unbound`。
-3. 每年写一份 `figures.json`：`file`、`question`、`bbox`、`sha256`、`source_image`、`binding`、`l3`，`source_image` 必须写成当轮真题源文件的路径。`binding` 写 `order` 或 `anchor`；`l3.reviewer` 写 `script` 或 `human`，脚本抽的图先记 `script`，人工回看后改 `human`。
-4. 未绑定的候选图数量与明细写进 `figures.json` 的 `unbound` / `unbound_detail`，随题库一起交付，作为待办而不是藏起来。
-5. 题干、选项或设问里出现「如图」「下图」「如下表」这类明确引用时，这道题必须有图；出现「曲线」「表格」「装置」「流程」这类提法时先提示人工确认，避免把「生产装置」这类普通名词误判成图。明确引用却补不到图的，在 `source.json` 的 `figure_waivers` 里按题号登记原因，作为已知缺口。
-
-## 闸门
-
-1. 目录里每一年都有一份 `paper.xml`，没有跳年。
-2. 每年总分 100，空分合计与题分一致。
-3. 图表有 `figures.json`、有文件、哈希对得上、`l3.status=pass`；`source_image` 指向本年真题源。
-4. 题干提到图/表的题必须有 `figure`，或在 `source.json` 的 `figure_waivers` 里登记；没登记就是漏图，阻断入库。
-5. 题库放在跨轮资产位置，不随某次 run 冻结；报告只引用，不改题库。
-6. 以上五条由脚本判，不靠人看：
-
-```
-python skill/scripts/bank_check.py --bank <题库目录>
+# 4) 闸门；只交了一部分年份就用 --years 限定，别让覆盖检查误报
+python skill/scripts/bank_check.py --bank 题库 --source-dir <真题目录> --years 2025
 ```
 
-退出码 0 才算入库。缺答案的空必须在 `source.json` 的 `answers_missing` 里逐条登记，否则阻断——登记了才是"已知缺口"，没登记就是"漏了"；配图缺口同理，登记在 `figure_waivers`。
+## 题目区取哪个源
 
+`--question-source` 三档：`docx`（默认，稳妥）、`pdf`、`auto`。
+
+- DOCX 里的公式/专业符号常以 OLE 对象给出，文本层里是空的；但表格结构、选项顺序是对的。
+- PDF 文字层里式子就是文本，但**双栏/A3 拼版会打乱表格行序与选项顺序**，且电荷、上下标常被拆行。
+- 经验：单栏 PDF 用 `pdf` 更省事；双栏或 A3 拼版用 `docx`，表格由 DOCX 补（行首 `表格｜`）。
+
+## 图属于哪一问
+
+ank_figures.py 按图在卷面出现的位置记 sub（图片落在两个 （n） 之间就属于第 n 问；
+落在第一个小问之前属于题干），并给多小问的题写 sub@figure。
+ank_check.py 的 P0 会查：
+
+- 多小问的题，图必须能落到某一问，或题干本身在说图/工艺/操作/下列；
+- 落到的小问文字里要能看出它在说图（图/表/装置/曲线/流程/示意/操作/下列/如下/工艺/设备）；
+- 都对不上就阻断，确属特殊情况在 source.json 的 igure_sub_waivers 登记文件与理由。
+
+ank_figures.py 默认不收 VML/OLE 图（公式对象多是 VML，收进来会把公式碎片当配图）；
+确实有真题图只以 VML 存在时加 --include-vml，再人工核一遍。
+
+## 硬规矩
+
+1. 每个空都有答案；没有就是读错了。禁止「待补」「以图片给出」「答案缺失」。
+2. 空与答案的对应由模型判断，代码不按序号硬配。
+3. 终检：让模型按题把卷子重做一遍，逐空核对；结论写 `source.json` 的 `self_check`
+   （`checked_blanks` 必须等于空白数）。
+4. 每张图都要有 caption（`figures.json`）；答案图的内容说明写 `source.json` 的 `answer_images`。
+5. 题库必须覆盖真题源的每一年；**只交部分年份时用 `--years` 限定**，覆盖检查就不会误报。
+6. 不许按常识改原卷数据（Ksp、数值、条件）；不确定标 `ambiguous` 写进 `source.json`。
+7. 新考点编号只增不改，写进 `source.json` 的 `topics_added`，交人补录进考点枚举表。
+8. 题库没有表格元素，题干里的表格用 `表：列1｜列2｜列3；行1｜…｜…；行2｜…｜…` 内联进 `<sub>`/`<stem>`（列用全角 `｜`，行用 `；`，整段以 `。` 结束）；
+   `bank_check.py` 见到内联表格就不再按「缺图」拦。

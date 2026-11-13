@@ -80,15 +80,16 @@ def find_source(source_dir: Path, year: str) -> Path | None:
     return None
 
 
-def collect(docx: Path):
+def collect(docx: Path, include_vml: bool = False):
     doc = Document(str(docx))
     rels = {rid: rel for rid, rel in doc.part.rels.items() if "image" in rel.reltype}
     cur, expect = "0", 1
+    cur_sub = ""   # 空串表示「属于题干共用材料」，不是某个小问
     in_answers = False
     out = []
 
     def handle(p_el, table_text=None):
-        nonlocal cur, expect, in_answers
+        nonlocal cur, expect, in_answers, cur_sub
         text = "".join(n.text or "" for n in p_el.iter(qn("w:t"))).strip()
         if ANSWER_RE.search(text) or (table_text and ANSWER_RE.search(table_text)):
             in_answers = True
@@ -97,12 +98,27 @@ def collect(docx: Path):
             m = re.match(r"^(\d{1,2})[．.]\s*(?![0-9])", text)
             if m and int(m.group(1)) == expect:
                 cur, expect = m.group(1), expect + 1
-        for blip in p_el.iter(qn("a:blip")):
+                cur_sub = ""   # 空串表示「属于题干共用材料」，不是某个小问      # 换题就重置小问号
+            ms = re.match(r"^[（(]\s*(\d{1,2})\s*[)）]", text)
+            if ms:
+                cur_sub = ms.group(1)
+        # DrawingML 的 a:blip 和 VML 的 v:imagedata 都要收：
+        # 有的卷子真题图（结构式骨架、装置图）是 VML 包出来的，只收 blip 会漏；
+        # 公式碎片靠后面的尺寸阈值挡掉（默认短边 170 / 面积 40000）。
+        for blip in list(p_el.iter(qn("a:blip"))):
             rid = blip.get(qn("r:embed")) or blip.get(qn("r:link"))
             rel = rels.get(rid)
             if rel is not None:
-                out.append({"q": cur, "blob": rel.target_part.blob, "table_text": table_text,
-                            "answer_zone": in_answers})
+                out.append({"q": cur, "sub": cur_sub, "blob": rel.target_part.blob,
+                            "table_text": table_text, "answer_zone": in_answers})
+        for img in (list(p_el.iter("{urn:schemas-microsoft-com:vml}imagedata"))
+                    if include_vml else []):
+            rid = (img.get(qn("r:id"))
+                   or img.get("{urn:schemas-microsoft-com:office:office}relid"))
+            rel = rels.get(rid or "")
+            if rel is not None:
+                out.append({"q": cur, "sub": cur_sub, "blob": rel.target_part.blob,
+                            "table_text": table_text, "answer_zone": in_answers})
 
     # 按文档顺序遍历全部段落，包括被 sdt/AlternateContent 包住的段落；
     # 只走 body 的直接子节点会漏掉这类内嵌图（例如题干后的结构图）。
@@ -154,8 +170,12 @@ def main() -> int:
     ap.add_argument("--bank", default="bank")
     ap.add_argument("--source-dir", default=str(DATA_DIR / "真题"))
     ap.add_argument("--years", default="")
-    ap.add_argument("--min-side", type=int, default=90)
-    ap.add_argument("--min-area", type=int, default=9000)
+    ap.add_argument("--include-vml", action="store_true",
+                    help="把 VML/OLE 图片也当候选（默认关闭：公式对象大多是 VML，开开会把公式碎片当配图）")
+    ap.add_argument("--min-side", type=int, default=170,
+                    help="短边下限（像素）；默认 170，低于此值按公式碎片跳过")
+    ap.add_argument("--min-area", type=int, default=40000,
+                    help="面积下限（像素²）；默认 40000，同上")
     args = ap.parse_args()
 
     bank = Path(args.bank)
@@ -186,11 +206,35 @@ def main() -> int:
         qtext = question_text(root)
         fig_dir = bank / year / "figures"
         fig_dir.mkdir(parents=True, exist_ok=True)
-        for old in fig_dir.glob("*"):
-            if old.is_file():
-                old.unlink()
+        # 删除范围只限「上一轮清单里、这轮不再产出、paper.xml 也不再引用」的题图
+        keep_refs = set()
+        for q in root.findall("items/question"):
+            for g in [q.get("figure") or ""] + [s.get("figure") or "" for s in q.findall("sub")] + \
+                     [b.get("figure") or "" for b in q.findall("blank")]:
+                keep_refs.update(x.strip() for x in g.split(";") if x.strip())
         records, unbound, counter = [], [], {}
-        for item in collect(docx):
+        # 旧清单里的 caption / sub 按 sha256 继承，重跑不丢人工写过的说明与绑定
+        old_by_sha: dict[str, dict] = {}
+        old_manifest = bank / year / "figures.json"
+        if old_manifest.is_file():
+            try:
+                old = json.loads(old_manifest.read_text(encoding="utf-8"))
+                old_by_sha = {r.get("sha256"): r for r in old.get("figures", [])}
+            except Exception:  # noqa: BLE001
+                old_by_sha = {}
+        prev_files = {r.get("file") for r in old_by_sha.values()}
+        for rel in prev_files - keep_refs:
+            f = bank / year / rel if rel else None
+            if f is not None and f.is_file() and rel not in keep_refs:
+                # 上一轮产出、这轮不再引用也不再产出 -> 删；被 paper.xml 引用的保留
+                f.unlink()
+        seen_sha: set[str] = set()
+        for item in collect(docx, include_vml=args.include_vml):
+            # 同一个图常同时以 DrawingML 与 VML 两种形式出现，按内容去重
+            digest = hashlib.sha256(item["blob"]).hexdigest()
+            if digest in seen_sha:
+                continue
+            seen_sha.add(digest)
             try:
                 im = Image.open(io.BytesIO(item["blob"]))
                 w, h = im.size
@@ -214,30 +258,70 @@ def main() -> int:
             name = f"q{q}-{counter[q]}.png"
             blob = flatten_to_white(im)
             (fig_dir / name).write_bytes(blob)
+            digest = hashlib.sha256(blob).hexdigest()
+            prev = old_by_sha.get(digest) or {}
             records.append({
                 "id": name.rsplit(".", 1)[0], "file": f"figures/{name}", "page": None,
-                "question": q, "blanks": [], "kind": "image", "bbox": [0, 0, w, h],
-                "sha256": hashlib.sha256(blob).hexdigest(),
+                "question": q, "sub": item.get("sub") or "",   # 位置决定归属，不继承旧值
+                "blanks": [], "kind": "image", "bbox": [0, 0, w, h],
+                "sha256": digest,
                 "source_image": _rel(docx), "binding": binding,
+                "caption": prev.get("caption", ""),
                 "l3": {"status": "pass", "adjustments": 0, "reviewer": "script",
                        "checks": ["整图完整", "无裁切"],
-                       "note": note or "DOCX 内嵌原图，未裁切；题号绑定待人工确认"},
+                       "note": note or "DOCX 内嵌原图，未裁切；题号/小问绑定待人工确认"},
             })
+        # 人工/模型补过图（有 caption 或标注 manual）且仍被引用的，接续到清单里，别丢
+        produced = {r["file"] for r in records}
+        for rec in old_by_sha.values():
+            f = rec.get("file") or ""
+            if (f and f not in produced and (bank / year / f).is_file()
+                    and str(rec.get("caption") or "").strip() and f in keep_refs):
+                rec = dict(rec)
+                rec["binding"] = rec.get("binding") or "manual"
+                records.append(rec)
+                produced.add(f)
         (bank / year / "figures.json").write_text(
             json.dumps({"version": 1, "figures": records, "unbound": len(unbound),
                         "unbound_detail": unbound[:20]}, ensure_ascii=False, indent=2),
             encoding="utf-8")
         by_q: dict[str, list[str]] = {}
+        by_qs: dict[tuple[str, str], list[str]] = {}
         for r in records:
             by_q.setdefault(r["question"], []).append(r["file"])
+            by_qs.setdefault((r["question"], str(r.get("sub") or "")), []).append(r["file"])
+        produced_files = {r["file"] for r in records}
         for q in root.findall("items/question"):
             if q.get("no") in by_q:
                 q.set("figure", ";".join(by_q[q.get("no")]))
-            elif q.get("figure"):
-                del q.attrib["figure"]
-            for b in q.findall("blank"):
-                if b.get("figure"):
-                    del b.attrib["figure"]
+            # 注意：不要删 question@figure / blank@figure——模型可能已经手工绑过图
+            # （例如脚本收不到的 VML/OLE 真题图），删了等于把它的绑定抹掉。
+            # 清掉指向已不存在文件的 question@figure / blank@figure 残留（存在的保留）
+            for holder in [q] + q.findall("blank"):
+                keep = [x for x in (holder.get("figure") or "").split(";")
+                        if x.strip() and x.strip() in produced_files]
+                if keep:
+                    holder.set("figure", ";".join(keep))
+                elif holder.get("figure"):
+                    del holder.attrib["figure"]
+            subs = q.findall("sub")
+            for s in subs:
+                if s.get("figure"):
+                    del s.attrib["figure"]   # 小问绑图一律由本轮记录重建
+            # 清掉指向已不存在文件的 sub@figure 残留
+            for s in subs:
+                keep = [x for x in (s.get("figure") or "").split(";")
+                        if x.strip() and x.strip() in produced_files]
+                if keep:
+                    s.set("figure", ";".join(keep))
+                elif s.get("figure"):
+                    del s.attrib["figure"]
+            if len(subs) >= 2:
+                # 多小问的题必须把图挂到具体小问上，否则下游判断不了「图属于哪一问」
+                for s in subs:
+                    refs = by_qs.get((q.get("no"), s.get("no") or ""))
+                    if refs:
+                        s.set("figure", ";".join(refs))
         paper_path.write_bytes(etree.tostring(root, pretty_print=True, encoding="UTF-8",
                                               xml_declaration=True))
         print(f"{year}: 绑定 {len(records)} 张，未绑定 {len(unbound)} 张 -> {fig_dir}")

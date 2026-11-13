@@ -61,47 +61,80 @@ def load_reads(run_dir: Path, student: str) -> dict[str, str]:
 
 def load_alerts(run_dir: Path, student: str, blocks: dict[str, dict],
                 blank_topic: dict[str, str]) -> list[dict]:
-    alerts = []
-    block_map: dict[str, list[str]] = {}
-    for b, info in blocks.items():
-        block_map.setdefault(info["block"], []).append(b)
+    """给老师看的「请顺手核对」清单。
+
+    只写：哪一空、两次读法差在哪、最后按什么算、建议看一眼什么。不写 resolved/flag 这类
+    内部术语，也不暴露块 id；同一空只出一条（verifY 与 OCR 提示合并）。
+    """
+    raw: dict[str, dict] = {}
+    parts: dict[str, str] = {}
+    parts_file = run_dir / "02-scan" / student / "parts.json"
+    if parts_file.is_file():
+        try:
+            parts = read_json(parts_file)
+        except Exception:  # noqa: BLE001
+            parts = {}
+
+    def block_of(bid: str) -> str:
+        p = parts.get(bid) or ""
+        return Path(p).stem if p else bid
+
+    def take(blank: str, note: str) -> None:
+        if not blank or blank in raw:
+            return
+        raw[blank] = {"topic": blank_topic.get(blank, ""), "blank": blank,
+                      "block": block_of(blank), "note": note}
+
+    def brief(s: str, n: int = 160) -> str:
+        s = (s or "").strip().replace("\n", " ")
+        if len(s) <= n:
+            return s
+        cut = s[:n]
+        # 别把公式截在半截：H_ / ^{ 这种残尾在页面上就是坏字符
+        for bad in ("^{", "_{", "_"):
+            k = cut.rfind(bad)
+            if k > n - 12:
+                cut = cut[:k]
+        return cut.rstrip("_^{ ") + "…"
+
     for p in sorted((run_dir / "02-scan" / student / "verify").glob("*.xml")):
         root = etree.parse(str(p)).getroot()
         for it in root.findall("items/item"):
             if it.get("consistent") != "false":
                 continue
-            bids = [b for b in block_map.get(it.get("id"), []) if b in blank_topic]
-            decision = it.findtext("decision") or ""
-            reason = (it.findtext("reason") or "区段转录与整页回看不一致").strip()
-            alerts.append({
-                "topic": blank_topic.get(bids[0], "") if bids else "",
-                "blank": "；".join(bids) or it.get("id"),
-                "block": it.get("id"),
-                "note": f"{decision}：{reason}",
-            })
-    alerted = {a["block"] for a in alerts}
+            bid = (it.get("id") or "").strip()
+            if bid not in blank_topic:
+                continue
+            texts = it.findall("text")
+            a = (texts[0].text or "").strip() if len(texts) > 0 else ""
+            b = (texts[1].text or "").strip() if len(texts) > 1 else ""
+            reason = (it.findtext("reason") or "").strip()
+            adopted = ""
+            if "已裁决采用「" in reason:
+                adopted = reason.split("已裁决采用「", 1)[1].split("」", 1)[0]
+            if adopted:
+                note = f"这一空手写较挤，已放大对照，按「{brief(adopted)}」计分。请对照截图看一眼是不是这个答案。"
+            elif a and b and a != b:
+                note = f"这一空两次读法不同（「{brief(a, 20)}」/「{brief(b, 20)}」），已按图核对计分。请对照截图确认。"
+            else:
+                note = "这一空字迹不太清楚，已按图核对计分。请对照截图确认。"
+            take(bid, note)
+
     for p in sorted((run_dir / "02-scan" / student).glob("transcribe-section-*.xml")):
         root = etree.parse(str(p)).getroot()
         for it in root.findall("items/item"):
-            if it.get("id") in alerted:
-                continue
             bids = [b for b in blank_list(it.get("blank") or "") if b in blank_topic]
             for f in it.findall("flag"):
-                alerts.append({
-                    "topic": blank_topic.get(bids[0], "") if bids else "",
-                    "blank": "；".join(bids),
-                    "block": it.get("id"),
-                    "note": f"flag：{(f.text or '').strip()}；处置：已按图核对，判分不受影响",
-                })
-    # 去重
-    seen, uniq = set(), []
-    for a in alerts:
-        k = (a["block"], a["note"])
-        if k in seen:
-            continue
-        seen.add(k)
-        uniq.append(a)
-    return uniq
+                txt = (f.text or "").strip()
+                if "OCR" in txt:
+                    note = f"这一空软件读法与人工读数不一致（{brief(txt, 30)}），已按图核对计分。请顺手看一眼截图。"
+                else:
+                    note = "这一空两遍读法有出入，已按图核对计分。请顺手看一眼截图。"
+                for bid in bids or [it.get("id")]:
+                    take(bid, note)
+
+    order = {b: i for i, b in enumerate(blank_topic)}
+    return sorted(raw.values(), key=lambda a: order.get(a["blank"], 999))
 
 
 def extract_answer(block_text: str, blank: str, block_blanks: list[str],
@@ -228,17 +261,19 @@ def main() -> int:
     blank_answer: dict[str, str] = {}
     blank_topic: dict[str, str] = {}
     blank_options: dict[str, list[str]] = {}
+    blank_kind: dict[str, str] = {}
     for q in paper_root.findall("items/question"):
         keys = [o.get("key") for o in q.findall("option") if o.get("key")]
         for bl in q.findall("blank"):
-            blank_answer[bl.get("id")] = bl.findtext("answer") or ""
-            blank_topic[bl.get("id")] = bl.get("topic") or ""
-            blank_options[bl.get("id")] = keys
+            bid = bl.get("id")
+            blank_answer[bid] = bl.findtext("answer") or ""
+            blank_topic[bid] = bl.get("topic") or ""
+            blank_options[bid] = keys
+            blank_kind[bid] = bl.get("kind") or (
+                "choice" if q.get("type") == "choice" else "subjective")
 
-    import re
-    m = re.match(r"(\d{8})-(\d{4})", run_dir.name)
-    generated = (f"{m.group(1)[:4]}-{m.group(1)[4:6]}-{m.group(1)[6:]} {m.group(2)[:2]}:{m.group(2)[2:]}"
-                 if m else run_dir.name)
+    import time as _time
+    generated = _time.strftime("%Y-%m-%d %H:%M")
 
     root = etree.Element("result", schema="report", version="1")
     meta = etree.SubElement(root, "meta", paper=args.paper_name,
@@ -270,6 +305,10 @@ def main() -> int:
                                  blank_options.get(bid))
             if not txt or txt == "（空答）":
                 txt = direct.get(bid, "") or txt
+            # 作图空没有文本形态，但学生确实作答了：不能写「（空答）」
+            if not txt or txt == "（空答）":
+                if blank_kind.get(bid) in ("drawing", "draw"):
+                    txt = "（作图空，见下方答题卡截图）"
             a = by_blank.get(bid, {})
             why = reasons.get(bid) or a.get("cause") or "见截图"
             ev = parts.get(bid) or (info.get("crop", "") if len(block_blanks) == 1 else "")

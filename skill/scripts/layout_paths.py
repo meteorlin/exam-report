@@ -29,12 +29,19 @@ def project_root() -> Path:
 
 
 DEFAULT_HOME = project_root() / ".exam-layout" / "mineru"
+# 旧版本/其他项目把引擎放在 .chem-layout 下；默认目录不存在时沿用已有的那份，
+# 免得每次新会话都以为没部署、又去下 204MB 权重。
+LEGACY_HOME = project_root() / ".chem-layout" / "mineru"
 MODEL_REL = Path("models") / "MinerU-4_models_onnx" / "Layout" / "PP-DocLayoutV2"
 MODEL_FILE = "inference.onnx"
 MODEL_MIN_BYTES = 150 * 1024 * 1024  # 完整模型约 204MB；明显偏小视为没下完
 
 
 def default_home() -> Path:
+    if DEFAULT_HOME.is_dir():
+        return DEFAULT_HOME
+    if LEGACY_HOME.is_dir():
+        return LEGACY_HOME
     return DEFAULT_HOME
 
 

@@ -52,7 +52,7 @@ def main() -> int:
     blank_lines = "\n".join(f"{i}. `{b}`" for i, b in enumerate(blanks, start=1))
     text = f"""# 区段任务：{args.student} 第 {args.page} 页 {args.section}
 
-只做这一段。不要读 SKILL.md / workflow 文档，不要读 `01-paper/paper.xml`（含标准答案），
+只做这一段。不要读 SKILL.md / workflow 文档，不要读 `01-paper/paper.xml`（含参考答案），
 不要读其他区段的产物。裁图已由主链路锁定，你只做识别与校验，不改格子。
 
 ## 输入

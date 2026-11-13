@@ -57,11 +57,15 @@
 | 检查 | 判据 |
 | --- | --- |
 | watchdog | 每个阶段闸门后有一份 `00-watchdog.md`，四列齐全；交付前 `watchdog.py --audit --stage 6` 退出码 0 |
-| 格式 | 所有 XML 通过 xsd；单轮 schema 版本不混用 |
+| 格式 | 所有 XML 通过 xsd；单轮 schema 版本不混用；paper 为 v2 |
+| 小问 | `paper.xml` 里每空有 `sub`、每个 `sub` 有文本；`stem` 里不再串着小问标记；卡片按小问逐行 |
+| 配题带图 | 引自题库且题库该题有图的变式，`practice/figure` 非空且文件存在；`verify_pack --bank` 与 `watchdog --stage 4` 都查 |
+| 空答 | 空答＝没有任何可见作答；作图空画了东西要写 `empty:false` + `text:(作图)`，报告里不许出现「（空答）」 |
 | 版面 | 试卷 `page_layout.py paper` 退出码 0；答题卡 `page_layout.py detect` 与 `ocr_page.py` 退出码 0；`page_blocks.py` 退出码 0，`crosscheck.ok=true` |
 | 识别 | `read-p<页>.json` 覆盖清单全部空号，无重复、无坐标字段；`read_store.py` 退出码 0；`verify/page<页>.xml@compared` 为 `pass1-vs-pass2` |
 | 空答 | 空答由模型按清单写 `empty`，两遍文本不一致进复核；不像素判空，不按作答线判空；画图空标 `drawing` |
 | 两遍读数 | 每页 `verify/page<N>.xml@compared` 必须是 `pass1-vs-pass2`；只有一遍读数 `score.py` 拒绝出分 |
+| 裁决 | 两遍不一致的空有裁图、有 `decision=resolved`，`meta@consistent` 与条目一致 |
 | 判分 | 采分点合计等于题分；空答 0 分；判分与理由一致 |
 | 同源 | 总分、热力图、聚类表由逐题数据现算；总分加可提分等于 100 |
 | 配图来源 | `figures.json` 每条有 `source_image`，且落在 `inputs.json` 登记的试卷源内；换源即阻断 |

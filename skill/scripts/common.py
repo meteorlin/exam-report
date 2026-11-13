@@ -219,12 +219,17 @@ def escape_html(s: str) -> str:
 
 
 _SUP = re.compile(r"\^\{([^{}]*)\}|\^([0-9+\-]+)")
-_SUB = re.compile(r"_\{([^{}]*)\}|_([0-9]+)|_([A-Za-z](?![a-z]))")
+_SUB = re.compile(r"(?<!_)_\{([^{}]*)\}|(?<!_)_([0-9]+)|(?<!_)_([A-Za-z\u4e00-\u9fff](?![a-z_]))")
 
 
 def formula_html(s: str) -> str:
-    """把 X^{2+} / A_2 / 10^{-2.89} 转成 <sup>/<sub>，其余转义。"""
+    """把 X^{2+} / A_2 / 10^{-2.89} 转成 <sup>/<sub>，其余转义。
+
+    顺带清掉 LaTeX 同位素写法留下的空组：`{}^{18}_{8}O` 里的 `{}` 不是内容，
+    不改掉会在报告里印成 `{}188O`。
+    """
     out = escape_html(s)
+    out = out.replace("{}", "")
     out = _SUP.sub(lambda m: f"<sup>{m.group(1) if m.group(1) is not None else m.group(2)}</sup>", out)
     out = _SUB.sub(lambda m: "<sub>" + next(g for g in (m.group(1), m.group(2), m.group(3)) if g is not None) + "</sub>", out)
     return out

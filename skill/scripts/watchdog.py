@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -33,7 +34,8 @@ _ensure_runtime()
 
 from lxml import etree  # noqa: E402
 
-from common import DATA_DIR, SCHEMA_DIR, find_run_dir, now_iso, read_json, sha256_file  # noqa: E402
+from common import (DATA_DIR, PROJECT_ROOT, SCHEMA_DIR, find_run_dir, now_iso, read_json,
+                    sha256_file)  # noqa: E402
 from validate_xml import validate_one  # noqa: E402
 
 REQUIRED = [
@@ -124,6 +126,25 @@ def audit(run_dir: Path, upto: str = "6") -> list[dict]:
                             if (b.findtext(child) or "").strip() == "":
                                 add("1", "空缺答案或采分点", f"{b.get('id')} 的 {child} 为空",
                                     "对着官方答案补 answer 与 rule")
+                # P0：小问与题干分离
+                for q in qs:
+                    subs = {s.get("no") for s in q.findall("sub")}
+                    if not subs:
+                        add("1", "P0 小问未与题干分离", f"第{q.get('no')}题没有 sub",
+                            "按 paper v2 拆小问：stem 只留共用材料，每个小问一条 sub")
+                    marks = re.findall(r"（[1-9]）", q.findtext("stem") or "")
+                    if len(marks) >= 2:
+                        add("1", "P0 题干仍塞着小问",
+                            f"第{q.get('no')}题 stem 里有 {len(marks)} 个小问标记",
+                            "把小问文本搬到 sub，每个小问一条")
+                    for b in q.findall("blank"):
+                        s = (b.get("sub") or "").strip()
+                        if not s:
+                            add("1", "P0 空未挂小问", f"{b.get('id')} 缺 sub",
+                                "补 sub，指到所属小问")
+                        elif s not in subs:
+                            add("1", "P0 空指向不存在的小问", f"{b.get('id')} sub={s}",
+                                "核对 sub@no 与 blank@sub")
                 # 配图来源
                 refs = []
                 for q in qs:
@@ -372,6 +393,61 @@ def audit(run_dir: Path, upto: str = "6") -> list[dict]:
             if abs(lost_sum - float(s.get("lost", 0))) > 1e-6:
                 add("4", "聚类可提分不等于失分", f"{stu} 聚类合计 {lost_sum:g}，失分 {s.get('lost')}",
                     "按逐空失分重算 cluster@lost")
+            # P0：引自题库且题库该题有图的，配题必须带图
+            bank_raw = os.environ.get("EXAM_BANK") or ""
+            bank = Path(bank_raw) if bank_raw else None
+            bank_fig: dict[tuple[str, str], int] = {}
+            if bank is not None and not bank.is_absolute():
+                bank = (Path.cwd() / bank).resolve()
+            if bank is not None and bank.is_dir():
+                for yp in sorted(bank.glob("*/paper.xml")):
+                    try:
+                        broot = etree.parse(str(yp)).getroot()
+                    except Exception:  # noqa: BLE001
+                        continue
+                    for q in broot.findall("items/question"):
+                        refs = [q.get("figure") or ""]
+                        refs += [b.get("figure") or "" for b in q.findall("blank")]
+                        bank_fig[(yp.parent.name, q.get("no"))] = sum(
+                            1 for g in refs for r in g.split(";") if r.strip())
+            vpat = re.compile(r"(20\d\d)\D{0,12}?Q(\d+)")
+            for it in aroot.findall("items/item"):
+                m = vpat.search(it.get("variant") or "")
+                if not m or bank_fig.get((m.group(1), m.group(2)), 0) == 0:
+                    continue
+                p = it.find("practice")
+                figs = [x.strip() for x in ((p.findtext("figure") or "") if p is not None else "").split(";") if x.strip()]
+                if not figs:
+                    add("4", "P0 配题缺图",
+                        f"{stu} {it.get('blank')} 引自 {m.group(0)}（题库该题有图）却没配图",
+                        "从题库复制该题图到 04-analysis/figures/，在 practice/figure 写路径")
+                else:
+                    miss = [f for f in figs if not (run_dir / f).is_file()]
+                    if miss:
+                        add("4", "P0 配题图不存在", f"{stu} {it.get('blank')} {'、'.join(miss)}",
+                            "补图文件或改 practice/figure")
+            # P0：聚类名必须是“知识板块＋短板”，不能是临场表现/卷面形式
+            behavior = re.compile(r"空答|未作答|放弃|粗心|马虎|失误|时间不够|发挥|失守|选择题|填空题|判断题|整题|第\s*\d+\s*题|大题|题号")
+            for c in aroot.findall("items/cluster"):
+                name = (c.get("name") or "").strip()
+                if behavior.search(name):
+                    add("4", "P0 聚类用临场表现/卷面形式命名",
+                        f"{stu} 聚类「{name}」",
+                        "按“知识板块：短板”命名，空答按所属知识点并入相应聚类")
+                elif "：" not in name and ":" not in name:
+                    add("4", "P0 聚类名缺短板",
+                        f"{stu} 聚类「{name}」",
+                        "写成“知识板块：具体短板”，例如「实验设计：变量控制漏项」")
+                if not (c.get("topics") or "").strip():
+                    add("4", "聚类没有知识点", f"{stu} 聚类「{name}」", "补 cluster@topics")
+
+            # 配题应优先题库：题库可用却全部自编，按偏差处理
+            variants = [it.get("variant") or "" for it in aroot.findall("items/item")]
+            if bank is not None and bank.is_dir() and variants and all(
+                    v.startswith("自编") for v in variants):
+                add("4", "配题未优先题库",
+                    f"{stu} 全部 {len(variants)} 条变式都是自编",
+                    "按考点在题库找同考点同题型题；确实没有才自编并在 gap 写明")
 
     # 5 报告
     if "5" in limits:
@@ -388,7 +464,7 @@ def audit(run_dir: Path, upto: str = "6") -> list[dict]:
             text = h.read_text(encoding="utf-8", errors="replace")
             if "src=\"data:image" not in text and "<img" in text:
                 add("5", "图片未内嵌", f"{h.name} 引用了外部图片", "按 base64 内嵌重新渲染")
-            for i in ("识别提醒", "结论", "逐问题拆解"):
+            for i in ("核对", "结论", "逐问题拆解"):
                 if i not in text:
                     add("5", "报告缺章节", f"{h.name} 没有「{i}」", "回 build_report 补齐三部分")
 

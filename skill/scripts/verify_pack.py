@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import sys
 from pathlib import Path
@@ -42,6 +43,8 @@ def _resolve_any(rel: str, bases: list[Path]) -> Path | None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--run")
+    ap.add_argument("--bank", default="",
+                    help="用户提供的题库目录（也可用 EXAM_BANK 指定）；配题带图与来源检查用，不给就跳过")
     args = ap.parse_args()
 
     run_dir = find_run_dir(args.run)
@@ -100,14 +103,42 @@ def main() -> int:
             add(f"报告不引用外部文件：{tag}", not ext, str(ext[:5]))
             add(f"报告图片 base64 内嵌：{tag}", text.count("data:image") > 0, f"{text.count('data:image')} 张")
             add(f"报告为单文件 HTML：{tag}", not re.search(r"<link\b|@import", text, re.I), "无 link/@import")
-            add(f"报告含三部分：{tag}", all(k in text for k in ("识别提醒", "结论", "逐问题拆解")), "")
-            # 「首页」按文档结构取：正文第一页到「一、识别提醒」之前，而不是按前 4000 字节猜
+            add(f"报告含三部分：{tag}", all(k in text for k in ("核对", "结论", "逐问题拆解")), "")
+            # 首页不再要求写「识别方式」（老师不看）；改为要求写样本量与口径说明
             head = text.split('<h2 id="s1"', 1)[0] or text[:4000]
-            add(f"报告首页写明识别方式：{tag}",
-                any(k in head for k in ("区段转录", "整页回看", "两遍")), "")
+            add(f"报告首页写明样本与口径：{tag}",
+                any(k in head for k in ("样本", "满分", "统计结论")), "")
+        lint_bad = []
+        try:
+            from report_lint import check as _rlint
+            for hp in html_paths:
+                lint_bad += [f"{hp.parent.name}: {e}" for e in _rlint(hp)]
+        except ImportError:
+            lint_bad = []
+        add("报告体检（重复句/未渲染标记/选项分行/表格列数/聚类嵌套）", not lint_bad, str(lint_bad[:4]))
         add("报告体积", True, "，".join(f"{p.name} {p.stat().st_size / 1024:.0f}KB" for p in html_paths), False)
     else:
         add("报告检查", False, "缺 05-report/report.html 或 05-report/<姓名>/report.html")
+
+    # 5b) 报告卡片：设问里只应留目标空的横线，其余都该预填成参考答案
+    blank_mismatch = []
+    if html_paths:
+        from lxml import html as _LH
+        for hp in html_paths:
+            try:
+                doc = _LH.fromstring(hp.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            for card in doc.xpath("//div[contains(@class,'item')]"):
+                h4 = card.xpath(".//h4[1]/text()")
+                title = (h4[0].strip() if h4 else "?")[:40]
+                qstems = card.xpath(".//div[contains(@class,'qstem')]")
+                rows = card.xpath(".//div[contains(@class,'wrongbox')]")
+                if len(qstems) >= 2:
+                    n_blank = len(re.findall(r"_{3,}", qstems[1].text_content()))
+                    if n_blank != len(rows):
+                        blank_mismatch.append(f"{hp.parent.name}:{title}:横线{n_blank}/空{len(rows)}")
+    add("报告卡片：设问横线数等于目标空数", not blank_mismatch, str(blank_mismatch[:6]))
 
     # 6) 错题截图齐全
     rep_path = run_dir / "05-report" / "report.xml"
@@ -239,15 +270,409 @@ def main() -> int:
             p = it.find("practice")
             if p is None:
                 continue
-            fig = (p.findtext("figure") or "").strip()
-            if fig:
-                target = run_dir / fig
-                if not target.is_file():
-                    bad_pfig.append(f"{ap.parent.name}:{it.get('blank')}:{fig}")
-            elif need_fig.search(p.findtext("stem") or ""):
+            figs = [x.strip() for x in (p.findtext("figure") or "").split(";") if x.strip()]
+            missing = [f for f in figs if not (run_dir / f).is_file()]
+            if missing:
+                bad_pfig.append(f"{ap.parent.name}:{it.get('blank')}:{'、'.join(missing)}")
+            elif not figs and need_fig.search(p.findtext("stem") or ""):
                 no_pfig.append(f"{ap.parent.name}:{it.get('blank')}")
     add("变式题配图文件存在", not bad_pfig, str(bad_pfig[:5]))
     add("变式题题干提到图时有配图", not no_pfig, str(no_pfig[:8]))
+
+    # 6e) P0：配题自洽 + 引原题必有图
+    bank_raw = args.bank or os.environ.get("EXAM_BANK") or ""
+    bank_dir = Path(bank_raw) if bank_raw else None
+    if bank_dir is not None and not bank_dir.is_absolute():
+        bank_dir = (Path.cwd() / bank_dir).resolve()
+    if bank_dir is not None and not bank_dir.is_dir():
+        bank_dir = None
+    bank_fig: dict[tuple[str, str], int] = {}
+    if bank_dir is not None:
+        for yp in sorted(bank_dir.glob("*/paper.xml")):
+            try:
+                broot = etree.parse(str(yp)).getroot()
+            except Exception:  # noqa: BLE001
+                continue
+            for q in broot.findall("items/question"):
+                refs = [q.get("figure") or ""]
+                refs += [s.get("figure") or "" for s in q.findall("sub")]
+                refs += [b.get("figure") or "" for b in q.findall("blank")]
+                n = sum(1 for g in refs for r in g.split(";") if r.strip())
+                bank_fig[(yp.parent.name, q.get("no"))] = n
+    vpat = re.compile(r"(20\d\d)\D{0,12}?Q(\d+)")
+    ASK = re.compile(r"？|\?|＿＿|___|下列|写出|求|说明|判断|计算|比较|简述|画出")
+    miss_fig, dead_fig, half = [], [], []
+    for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
+        try:
+            aroot = etree.parse(str(ap)).getroot()
+        except Exception:  # noqa: BLE001
+            continue
+        for it in aroot.findall("items/item"):
+            p = it.find("practice")
+            if p is None:
+                continue
+            stem = (p.findtext("stem") or "").strip()
+            ans = (p.findtext("answer") or "").strip()
+            tag = f"{ap.parent.name}:{it.get('blank')}"
+            # 自洽：题干要是一道完整的题，不是半句共享材料
+            complete = (len(stem) >= 18 and not stem.startswith("（")
+                        and (bool(ASK.search(stem)) or "A．" in stem or stem.endswith(("。", "："))))
+            if not complete or not ans:
+                half.append(f"{tag}:{stem[:24]}")
+            figs = [x.strip() for x in (p.findtext("figure") or "").split(";") if x.strip()]
+            dead = [f for f in figs if not (run_dir / f).is_file()]
+            if dead:
+                dead_fig.append(f"{tag}:{'、'.join(dead)}")
+            # 引原题（标注不是「自编」）且题库该题有图的，必须带图
+            v = it.get("variant") or ""
+            if v.startswith("自编"):
+                continue
+            m = vpat.search(v)
+            if m and bank_fig.get((m.group(1), m.group(2)), 0) > 0 and not figs:
+                miss_fig.append(f"{tag}:{m.group(0)}")
+    add("P0 变式自洽（完整题干+答案）", not half, str(half[:6]))
+    add("P0 引原题时有图", not miss_fig, str(miss_fig[:6]))
+    add("P0 配题图文件存在", not dead_fig, str(dead_fig[:6]))
+
+    # 6e2) P0：配图必须是所引那道题的图（不能拿本卷图或其他题的图顶上）
+    bank_hash: dict[tuple[str, str], set[str]] = {}
+    bank_blank_hash: dict[tuple[str, str, str], set[str]] = {}
+    any_bank_hash: set[str] = set()
+    if bank_dir is not None:
+        for yp in sorted(bank_dir.glob("*/paper.xml")):
+            year = yp.parent.name
+            try:
+                broot = etree.parse(str(yp)).getroot()
+            except Exception:  # noqa: BLE001
+                continue
+            for q in broot.findall("items/question"):
+                refs = [q.get("figure") or ""]
+                refs += [b.get("figure") or "" for b in q.findall("blank")]
+                refs += [s.get("figure") or "" for s in q.findall("sub")]
+                hs = set()
+                for g in refs:
+                    for r in g.split(";"):
+                        f = yp.parent / r.strip()
+                        if r.strip() and f.is_file():
+                            hs.add(sha256_file(f))
+                # 答案图也属于这道题：练习里引用答案图不应判成「来源不明」
+                for b in q.findall("blank"):
+                    r = (b.findtext("answerImage") or "").strip()
+                    f = yp.parent / r
+                    if r and f.is_file():
+                        hs.add(sha256_file(f))
+                if hs:
+                    bank_hash[(year, q.get("no"))] = hs
+                    any_bank_hash |= hs
+                # 每个空/每个小问自己的图：变式的图必须落到这一问，不能拿整题第一张图顶上
+                sub_fig = {s.get("no"): (s.get("figure") or "") for s in q.findall("sub")}
+                for b in q.findall("blank"):
+                    own = [x for x in (b.get("figure") or "").split(";") if x.strip()]
+                    own += [x for x in (sub_fig.get(b.get("sub")) or "").split(";") if x.strip()]
+                    hh = set()
+                    for r in own:
+                        f = yp.parent / r
+                        if f.is_file():
+                            hh.add(sha256_file(f))
+                    if hh:
+                        bank_blank_hash[(year, q.get("no"), b.get("id"))] = hh
+    bad_src = []
+    for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
+        try:
+            aroot = etree.parse(str(ap)).getroot()
+        except Exception:  # noqa: BLE001
+            continue
+        for it in aroot.findall("items/item"):
+            figs = [x.strip() for x in (it.findtext("practice/figure") or "").split(";") if x.strip()]
+            if not figs:
+                continue
+            m = vpat.search(it.get("variant") or "")
+            tag = f"{ap.parent.name}:{it.get('blank')}"
+            for fig in figs:
+                target = run_dir / fig
+                if not target.is_file():
+                    continue
+                h = sha256_file(target)
+                if m:
+                    allowed = bank_hash.get((m.group(1), m.group(2)), set())
+                    if allowed and h not in allowed:
+                        bad_src.append(f"{tag}:{Path(fig).name} 不是 {m.group(0)} 的图")
+                    mb = re.search(r"[（(]([^）)]+)[）)]\s*$", it.get("variant") or "")
+                    if mb and len(figs) == 1:
+                        own = bank_blank_hash.get((m.group(1), m.group(2), mb.group(1).strip()))
+                        if own and h not in own:
+                            bad_src.append(f"{tag}:{Path(fig).name} 不是 {mb.group(1)} 这一问的图")
+                elif any_bank_hash and h not in any_bank_hash:
+                    bad_src.append(f"{tag}:{Path(fig).name} 不在题库任何一题里（来源不明）")
+    # 题库答案图必须在盘上（报告要引用它）
+    bad_aimg = []
+    for bp in sorted((bank_dir or Path("/nonexistent")).glob("*/paper.xml")):
+        try:
+            broot = etree.parse(str(bp)).getroot()
+        except Exception:  # noqa: BLE001
+            continue
+        for bel in broot.findall("items/question/blank"):
+            rel = (bel.findtext("answerImage") or "").strip()
+            if rel and not (bp.parent / rel).is_file():
+                bad_aimg.append(f"{bp.parent.name}:{bel.get('id')}")
+    add("P0 题库答案图存在", not bad_aimg, str(bad_aimg[:6]))
+
+    add("P0 配图属于所引的那道题", not bad_src, str(bad_src[:6]))
+
+    # 6f) P0：paper v2 必须把小问与题干分开，每个空都要挂到小问
+    sub_bad = []
+    if paper_path.exists():
+        proot = etree.parse(str(paper_path)).getroot()
+        for q in proot.findall("items/question"):
+            subs = {s.get("no") for s in q.findall("sub")}
+            if not subs:
+                sub_bad.append(f"Q{q.get('no')}:无 sub")
+                continue
+            for b in q.findall("blank"):
+                s = b.get("sub")
+                if not s:
+                    sub_bad.append(f"Q{q.get('no')}:{b.get('id')} 缺 sub")
+                elif s not in subs:
+                    sub_bad.append(f"Q{q.get('no')}:{b.get('id')} 指向不存在的 sub={s}")
+    add("P0 小问与题干分离（每空挂 sub）", not sub_bad, str(sub_bad[:6]))
+
+    # P0：小问在问「下列说法/原因有」或答案是 AB 型多选时，必须有 A–D 选项
+    opt_bad: list[str] = []
+    if paper_path.exists():
+        try:
+            from check_options import check_paper as _check_options
+            opt_bad = _check_options(paper_path)
+        except ImportError:
+            opt_bad = []
+    add("P0 小问问「下列说法」时有 A–D 选项", not opt_bad, str(opt_bad[:6]))
+
+    # 6g) P0：作图空不能记成「空答」——空答的定义是没有任何可见作答
+    draw_bad = []
+    if paper_path.exists():
+        kinds = {}
+        for q in etree.parse(str(paper_path)).getroot().findall("items/question"):
+            for b in q.findall("blank"):
+                kinds[b.get("id")] = b.get("kind") or (
+                    "choice" if q.get("type") == "choice" else "subjective")
+        rp = run_dir / "05-report" / "report.xml"
+        if rp.exists():
+            for w in etree.parse(str(rp)).getroot().findall("items/student/wrong"):
+                if kinds.get(w.get("blank")) in ("drawing", "draw") and \
+                        "空答" in (w.get("student_answer") or ""):
+                    draw_bad.append(f"{w.get('blank')}:仍记空答")
+    add("P0 作图空不记空答", not draw_bad, str(draw_bad[:5]))
+
+    # P0 聚类命名：必须写成“知识板块＋短板”，不能用临场表现/卷面形式
+    bad_cluster = []
+    behavior = re.compile(r"空答|未作答|放弃|粗心|马虎|失误|时间不够|发挥|失守|"
+                          r"选择题|填空题|判断题|整题|第\s*\d+\s*题|大题|题号")
+    for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
+        try:
+            aroot = etree.parse(str(ap)).getroot()
+        except Exception:  # noqa: BLE001
+            bad_cluster.append(str(ap.relative_to(run_dir)))
+            continue
+        for c in aroot.findall("items/cluster"):
+            name = (c.get("name") or "").strip()
+            if not name or behavior.search(name) or ("：" not in name and ":" not in name):
+                bad_cluster.append(f"{ap.parent.name}:{name or '(空)'}")
+    add("P0 聚类名是知识板块＋短板", not bad_cluster, str(bad_cluster[:6]))
+
+    # P0 同一聚类必须落在同一个知识板块（考点枚举表的「上级考点」）
+    block_bad = []
+    parents: dict[str, str] = {}
+    try:
+        import csv as _csv
+        cand = next((c for c in sorted(PROJECT_ROOT.glob("*.csv"))
+                     if c.is_file() and "编号" in c.read_text(encoding="utf-8-sig", errors="ignore")[:200]),
+                    None)
+        if cand:
+            with open(cand, encoding="utf-8-sig", newline="") as f:
+                for row in _csv.DictReader(f):
+                    if row.get("编号"):
+                        parents[row["编号"].strip()] = (row.get("上级考点") or "").strip()
+    except Exception:  # noqa: BLE001
+        parents = {}
+    if parents:
+        for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
+            try:
+                aroot = etree.parse(str(ap)).getroot()
+            except Exception:  # noqa: BLE001
+                continue
+            for c in aroot.findall("items/cluster"):
+                tops = [x.strip() for x in (c.get("topics") or "").split(";") if x.strip()]
+                blocks = {parents[x] for x in tops if parents.get(x)}
+                if len(blocks) > 1:
+                    block_bad.append(f"{ap.parent.name}:{c.get('id')}:{'/'.join(sorted(blocks))}")
+        add("P0 同一聚类落在同一知识板块", not block_bad, str(block_bad[:6]))
+
+    # P0 变式与目标题型一致（大题配大题、选择题配选择题；四选一的小问按字母答案豁免）
+    type_bad = []
+    if bank_dir is not None and paper_path.exists():
+        proot = etree.parse(str(paper_path)).getroot()
+        ptype = {q.get("no"): q.get("type") for q in proot.findall("items/question")}
+        pblank = {b.get("id"): (q.get("no"), (b.findtext("answer") or "").strip())
+                  for q in proot.findall("items/question") for b in q.findall("blank")}
+        btype_cache: dict[tuple[str, str], str] = {}
+        for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
+            try:
+                aroot = etree.parse(str(ap)).getroot()
+            except Exception:  # noqa: BLE001
+                continue
+            for it in aroot.findall("items/item"):
+                m = vpat.search(it.get("variant") or "")
+                if not m:
+                    continue
+                key = (m.group(1), m.group(2))
+                if key not in btype_cache:
+                    bp = bank_dir / key[0] / "paper.xml"
+                    btype_cache[key] = ""
+                    if bp.is_file():
+                        bq = [q for q in etree.parse(str(bp)).getroot().findall("items/question")
+                              if q.get("no") == key[1]]
+                        if bq:
+                            btype_cache[key] = bq[0].get("type") or ""
+                bq_type = btype_cache[key]
+                bids = [b.strip() for b in (it.get("blank") or "").split(";") if b.strip()]
+                kinds = {ptype.get(pblank.get(b, ("", ""))[0], "") for b in bids}
+                tag = f"{ap.parent.name}:{it.get('blank')}"
+                if kinds == {"blank"} and bq_type == "choice":
+                    letters = [pblank.get(b, ("", ""))[1] for b in bids]
+                    if not all(re.fullmatch(r"[A-D]{1,4}", x) for x in letters):
+                        type_bad.append(f"{tag}:大题配了选择题（{m.group(0)}）")
+                elif kinds == {"choice"} and bq_type in ("blank", "draw"):
+                    type_bad.append(f"{tag}:选择题配了大题（{m.group(0)}）")
+        add("P0 变式与目标题型一致", not type_bad, str(type_bad[:6]))
+
+    # P0 练习只展开到目标小问：目标之后的子问不能出现在 practice/stem
+    over_sub = []
+    if bank_dir is not None:
+        bank_q: dict[tuple[str, str], object] = {}
+        for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
+            try:
+                aroot = etree.parse(str(ap)).getroot()
+            except Exception:  # noqa: BLE001
+                continue
+            for it in aroot.findall("items/item"):
+                m = vpat.search(it.get("variant") or "")
+                if not m:
+                    continue
+                key = (m.group(1), m.group(2))
+                if key not in bank_q:
+                    bp = bank_dir / key[0] / "paper.xml"
+                    if not bp.is_file():
+                        bank_q[key] = None
+                    else:
+                        broot = etree.parse(str(bp)).getroot()
+                        bank_q[key] = {q.get("no"): q for q in broot.findall("items/question")}
+                q = (bank_q.get(key) or {}).get(key[1])
+                if q is None:
+                    continue
+                order = [s.get("no") for s in q.findall("sub")]
+                mb = re.search(r"[（(]([^）)]+)[）)]\s*$", it.get("variant") or "")
+                if not mb:
+                    continue
+                target = None
+                for bl in q.findall("blank"):
+                    if bl.get("id") == mb.group(1).strip():
+                        target = bl.get("sub")
+                        break
+                if target not in order:
+                    continue
+                later = order[order.index(target) + 1:]
+                stem = it.findtext("practice/stem") or ""
+                found = [no for no in later if re.search(rf"(?m)^（{re.escape(str(no))}）", stem)]
+                if found:
+                    over_sub.append(f"{ap.parent.name}:{it.get('blank')}:多列 {'、'.join(found)}")
+    add("P0 练习只展开到目标小问", not over_sub, str(over_sub[:6]))
+
+    # P0 练习题干构造：横线数 = 目标空数、多选带选项、参考答案不堆段末
+    stem_bad, opt_bad, dump_bad = [], [], []
+    bank_opts: dict[tuple[str, str], dict[str, int]] = {}
+    bank_blank_sub: dict[tuple[str, str, str], str] = {}
+    if bank_dir is not None:
+        for yp in sorted(bank_dir.glob("*/paper.xml")):
+            try:
+                broot = etree.parse(str(yp)).getroot()
+            except Exception:  # noqa: BLE001
+                continue
+            for q in broot.findall("items/question"):
+                per_sub: dict[str, int] = {}
+                for o in q.findall("option"):
+                    s = (o.get("sub") or "").strip()
+                    per_sub[s] = per_sub.get(s, 0) + 1
+                if per_sub:
+                    bank_opts[(yp.parent.name, q.get("no"))] = per_sub
+                for b in q.findall("blank"):
+                    bank_blank_sub[(yp.parent.name, q.get("no"), b.get("id") or "")] = \
+                        (b.get("sub") or "").strip()
+    for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
+        try:
+            aroot = etree.parse(str(ap)).getroot()
+        except Exception:  # noqa: BLE001
+            continue
+        for it in aroot.findall("items/item"):
+            tag = f"{ap.parent.name}:{it.get('blank')}"
+            stem = it.findtext("practice/stem") or ""
+            n_blank = len([b for b in (it.get("blank") or "").split(";") if b.strip()])
+            n_dash = len(re.findall(r"_{3,}", stem))
+            if n_dash > n_blank:
+                stem_bad.append(f"{tag}:横线 {n_dash} > 空 {n_blank}")
+            for rel in re.findall(r"⟦图:([^⟧]+)⟧", stem):
+                if not (run_dir / rel.strip()).is_file():
+                    stem_bad.append(f"{tag}:行内图不存在 {rel.strip()}")
+            for line in stem.splitlines():
+                if line.lstrip().startswith("〔参考答案：") and line.count("：") >= 3:
+                    dump_bad.append(f"{tag}:{line.strip()[:24]}")
+                    break
+            v = it.get("variant") or ""
+            m = vpat.search(v)
+            if m:
+                mb = re.search(r"[（(]([^）)]+)[）)]\s*$", v)
+                bid = mb.group(1).strip() if mb else ""
+                sub = bank_blank_sub.get((m.group(1), m.group(2), bid), "")
+                per_sub = bank_opts.get((m.group(1), m.group(2))) or {}
+                need = per_sub.get(sub, 0) or per_sub.get("", 0)
+                if need:
+                    n_have = len(re.findall(r"[A-D]．", stem))
+                    if n_have < need:
+                        opt_bad.append(f"{tag}:选项 {n_have}/{need}")
+    add("P0 练习题干横线数不超过目标空数", not stem_bad, str(stem_bad[:6]))
+
+    # P0 一条归因只收同一题、同一小问的空（考点相同也不行：设问不同，同类题只能覆盖其中一个）
+    group_bad = []
+    if paper_path.exists():
+        proot = etree.parse(str(paper_path)).getroot()
+        bkey = {b.get("id"): (q.get("no"), b.get("sub") or "")
+                for q in proot.findall("items/question") for b in q.findall("blank")}
+        for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
+            try:
+                aroot = etree.parse(str(ap)).getroot()
+            except Exception:  # noqa: BLE001
+                continue
+            for it in aroot.findall("items/item"):
+                bids = [b.strip() for b in (it.get("blank") or "").split(";") if b.strip()]
+                if len(bids) < 2:
+                    continue
+                keys = {bkey.get(b, ("?", "?")) for b in bids}
+                if len(keys) > 1:
+                    group_bad.append(f"{ap.parent.name}:{it.get('blank')}:跨题/跨小问")
+        add("P0 一条归因只收同一小问的空", not group_bad, str(group_bad[:6]))
+    add("P0 练习题带出题库选项", not opt_bad, str(opt_bad[:6]))
+    add("P0 前置小问参考答案内联预填", not dump_bad, str(dump_bad[:6]))
+
+    # 自编变式必须写明题库缺口，防止“有题不用”
+    self_made = []
+    for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
+        try:
+            aroot = etree.parse(str(ap)).getroot()
+        except Exception:  # noqa: BLE001
+            continue
+        for it in aroot.findall("items/item"):
+            if (it.get("variant") or "").strip().startswith("自编") and \
+                    not (it.get("gap") or "").strip():
+                self_made.append(f"{ap.parent.name}:{it.get('blank')}")
+    add("P0 自编变式写明题库缺口", not self_made, str(self_made[:6]))
 
     bad_lines = []
     if scan_dir.exists():

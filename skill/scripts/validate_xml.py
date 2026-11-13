@@ -21,7 +21,7 @@ from lxml import etree  # noqa: E402
 from common import PROJECT_ROOT, SCHEMA_DIR  # noqa: E402
 
 VERSIONS = {
-    "paper": 1,
+    "paper": 2,
     "coarse_partition": 1,
     "refine": 1,
     "transcribe": 1,
@@ -39,14 +39,14 @@ def load_schema(schema: str, version: int, schema_dir: Path):
     return etree.XMLSchema(etree.parse(str(path)))
 
 
-def validate_one(path: Path, schema_dir: Path) -> list[str]:
+def validate_one(path: Path, schema_dir: Path, schema: str | None = None) -> list[str]:
     errors: list[str] = []
     try:
         doc = etree.parse(str(path))
     except etree.XMLSyntaxError as exc:
         return [f"{path}: XML 解析失败: {exc}"]
     root = doc.getroot()
-    schema = root.get("schema")
+    schema = schema or root.get("schema")
     version = root.get("version")
     if not schema or not version:
         return [f"{path}: 根节点缺少 schema/version 属性"]
@@ -68,6 +68,9 @@ def validate_one(path: Path, schema_dir: Path) -> list[str]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="*")
+    ap.add_argument("--file", dest="file_opt", default="",
+                    help="与 --schema 搭配的写法：--schema paper --file 题库/2023/paper.xml")
+    ap.add_argument("--schema", default="", help="显式指定 schema 名（默认按 XML 里的 schema 属性）")
     ap.add_argument("--all", dest="run_dir")
     ap.add_argument("--schema-dir", default=str(SCHEMA_DIR))
     ap.add_argument("--quiet", action="store_true")
@@ -78,13 +81,15 @@ def main() -> int:
         targets = sorted(Path(args.run_dir).rglob("*.xml"))
     else:
         targets = [Path(f) for f in args.files]
+        if args.file_opt:
+            targets.append(Path(args.file_opt))
     if not targets:
         print("没有待校验文件")
         return 0
 
     all_errors: list[str] = []
     for path in targets:
-        errs = validate_one(path, schema_dir)
+        errs = validate_one(path, schema_dir, schema=args.schema or None)
         all_errors.extend(errs)
         if not errs and not args.quiet:
             print(f"OK   {path}")

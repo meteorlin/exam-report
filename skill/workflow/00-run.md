@@ -16,6 +16,17 @@ python skill/scripts/ingest.py --run runs/<时间戳>-<卷面标识> \
   --scan-source <答题卡目录>
 ```
 
+**同一份 PDF 既装试卷又装答案时**（常见于「文档版（含答案）卷尾」这种文件），必须按页段分开转图，否则答案页会被当成卷面页登记：
+
+```
+python skill/scripts/ingest.py --run runs/<ts> \
+  --paper-source "<同一份 PDF>" --paper-pages 1-12 \
+  --answers-source "<同一份 PDF>" --answer-pages 13-24 \
+  --scan-source <答题卡目录>
+```
+
+`--paper-source` 与 `--answers-source` 解析成同一个文件、又没给页段时，`ingest.py` 直接报错退出（退出码 1）并打印上面两种做法，不会静默把 24 页全记成卷面。另一种做法是先用 `pdfseparate` + `pdfunite`（或 `qpdf --pages`）把答案段抽成单独 PDF 再登记；两条路都会让 `inputs.json` 记成「卷面 12 页 / 答案 12 页 / dropped_tail_pages 空」。
+
 产出：运行目录、`00-env.json`、`01-paper/inputs.json`、`01-paper/pages/` 或答案页图。
 下游：01 到 05 都在这个目录里工作；换输入就新建一个运行目录，不复用旧的。
 

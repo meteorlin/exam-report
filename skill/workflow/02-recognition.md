@@ -92,6 +92,14 @@ python skill/scripts/read_store.py --run runs/<ts> --student <学生> --page <�
   --blocks 02-scan/<学生>/blocks-p<页>
 ```
 
+裁决之后要再跑一次落库（把 `needs_human` 清空、让 02 闸门真正闭合），加 `--respect-adjudication`：
+
+```bash
+python skill/scripts/read_store.py ... --respect-adjudication
+```
+
+它沿用 `verify/page<页>.xml` 里 `decision=resolved` 的条目（两遍文本、reason、裁图原样保留），文本取上一轮裁决后落库的 `read-p<页>.json`，因此不再需要 `--allow-unresolved`。`--allow-unresolved` 只用于「裁决前先把读数落盘」的中间状态，不能拿它当最终闸门。
+
 脚本做六件事：
 
 1. 形状校验：只收允许字段；出现坐标字段直接失败。

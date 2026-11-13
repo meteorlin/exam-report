@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import sys
@@ -211,6 +212,17 @@ def main() -> int:
                 add("图表哈希与文件一致", not bad_hash, str(bad_hash[:6]))
                 add("图表 bbox 为原图四整数", not bad_box, str(bad_box[:6]))
                 add("图表 L3 全部通过", not bad_l3, str(bad_l3[:6]))
+
+                # candidate 只作审计线索，但必须指到具体的候选文件，不能写成目录
+                bad_cand = []
+                for ref in fig_refs:
+                    rec = by_file.get(ref)
+                    if not rec:
+                        continue
+                    cand = (rec.get("candidate") or "").strip()
+                    if cand and not (run_dir / cand).is_file():
+                        bad_cand.append(f"{ref}: {cand}")
+                add("图表 candidate 指到具体候选文件", not bad_cand, str(bad_cand[:4]), False)
 
                 # 图必须从本轮登记的卷面页裁出来：换了来源整套页码与配图都可能错位
                 allowed: set[Path] = set()
@@ -587,9 +599,18 @@ def main() -> int:
     add("P0 练习只展开到目标小问", not over_sub, str(over_sub[:6]))
 
     # P0 练习题干构造：横线数 = 目标空数、多选带选项、参考答案不堆段末
-    stem_bad, opt_bad, dump_bad = [], [], []
+    stem_bad, opt_bad, dump_bad, pic_bad, fig_order_bad = [], [], [], [], []
     bank_opts: dict[tuple[str, str], dict[str, int]] = {}
     bank_blank_sub: dict[tuple[str, str, str], str] = {}
+    bank_fig_order: dict[tuple[str, str], int] = {}
+    if bank_dir is not None:
+        for fj in sorted(bank_dir.glob("*/figures.json")):
+            try:
+                for rec in (json.loads(fj.read_text(encoding="utf-8")).get("figures") or []):
+                    if "order" in rec:
+                        bank_fig_order[(fj.parent.name, Path(str(rec.get("file"))).name)] = int(rec["order"])
+            except Exception:  # noqa: BLE001
+                continue
     if bank_dir is not None:
         for yp in sorted(bank_dir.glob("*/paper.xml")):
             try:
@@ -606,6 +627,28 @@ def main() -> int:
                 for b in q.findall("blank"):
                     bank_blank_sub[(yp.parent.name, q.get("no"), b.get("id") or "")] = \
                         (b.get("sub") or "").strip()
+    # 题库登记过的图注：变式预填能对上其中一条，说明用的是题库 caption，不是自己编的画面描述
+    bank_captions: list[str] = []
+    if args.bank:
+        bdir0 = Path(args.bank)
+        if bdir0.is_dir():
+            for fj in bdir0.glob("*/figures.json"):
+                try:
+                    for rec in (json.loads(fj.read_text(encoding="utf-8")).get("figures") or []):
+                        c = str(rec.get("caption") or "").strip()
+                        if len(c) >= 6:
+                            bank_captions.append(c)
+                except Exception:  # noqa: BLE001
+                    continue
+            for sj in bdir0.glob("*/source.json"):
+                try:
+                    for v in (json.loads(sj.read_text(encoding="utf-8")).get("answer_images") or {}).values():
+                        c = str(v.get("caption") or "").strip() if isinstance(v, dict) else ""
+                        if len(c) >= 6:
+                            bank_captions.append(c)
+                except Exception:  # noqa: BLE001
+                    continue
+
     for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
         try:
             aroot = etree.parse(str(ap)).getroot()
@@ -616,11 +659,35 @@ def main() -> int:
             stem = it.findtext("practice/stem") or ""
             n_blank = len([b for b in (it.get("blank") or "").split(";") if b.strip()])
             n_dash = len(re.findall(r"_{3,}", stem))
-            if n_dash > n_blank:
-                stem_bad.append(f"{tag}:横线 {n_dash} > 空 {n_blank}")
+            # 一条归因覆盖 n 个空，练习就该留 n 条横线：多了是「一堆子空」，
+            # 少了是「两个空只练了一个」（答案却给了两个空的答案）。
+            if n_dash != n_blank:
+                stem_bad.append(f"{tag}:横线 {n_dash} != 空 {n_blank}")
             for rel in re.findall(r"⟦图:([^⟧]+)⟧", stem):
                 if not (run_dir / rel.strip()).is_file():
                     stem_bad.append(f"{tag}:行内图不存在 {rel.strip()}")
+            # 多图练习题：先后必须按题库 figures.json 的 order，不许自己重排
+            for fig in it.findall("practice/figure"):
+                fitems = [x.strip() for x in (fig.text or "").split(";") if x.strip()]
+                if len(fitems) < 2:
+                    continue
+                seq = []
+                for rel in fitems:
+                    m2 = re.search(r"(\d{4})-([^/]+)$", rel)
+                    seq.append(bank_fig_order.get((m2.group(1), m2.group(2))) if m2 else None)
+                if None not in seq and seq != sorted(seq):
+                    fig_order_bad.append(f"{tag}:{'/'.join(fitems)}")
+                    break
+            # 前置空的答案本身是图（轨道表示式、结构式、曲线示意）时，优先用 ⟦图:路径⟧；
+            # 图取不到才允许用题库登记过的 caption（对上 figures.json/answer_images 里的说明）。
+            for cap in re.findall(r"〔参考答案：([^〕]*)〕", stem):
+                if "⟦图:" in cap:
+                    continue
+                if len(cap) >= 8 and re.search(r"↑↓|轨道表示式|自上而下|曲线示意|见答案图", cap):
+                    if any(c and (c in cap or cap in c) for c in bank_captions):
+                        continue
+                    pic_bad.append(f"{tag}:{cap[:18]}")
+                    break
             for line in stem.splitlines():
                 if line.lstrip().startswith("〔参考答案：") and line.count("：") >= 3:
                     dump_bad.append(f"{tag}:{line.strip()[:24]}")
@@ -632,12 +699,24 @@ def main() -> int:
                 bid = mb.group(1).strip() if mb else ""
                 sub = bank_blank_sub.get((m.group(1), m.group(2), bid), "")
                 per_sub = bank_opts.get((m.group(1), m.group(2))) or {}
-                need = per_sub.get(sub, 0) or per_sub.get("", 0)
+                # 练习里列了前序小问时，前序小问自带的 A–D 也要跟着出来，不能只带目标小问的
+                need = 0
+                for skey, cnt in per_sub.items():
+                    if not skey:
+                        need += cnt
+                        continue
+                    try:
+                        if sub and int(str(skey)) <= int(str(sub)):
+                            need += cnt
+                    except ValueError:
+                        continue
                 if need:
                     n_have = len(re.findall(r"[A-D]．", stem))
                     if n_have < need:
                         opt_bad.append(f"{tag}:选项 {n_have}/{need}")
-    add("P0 练习题干横线数不超过目标空数", not stem_bad, str(stem_bad[:6]))
+    add("P0 练习题干横线数等于目标空数", not stem_bad, str(stem_bad[:6]))
+    add("P0 多图练习按题库 order 排列", not fig_order_bad, str(fig_order_bad[:6]))
+    add("P0 前置空答案是图时用图而不是文字说明", not pic_bad, str(pic_bad[:6]))
 
     # P0 一条归因只收同一题、同一小问的空（考点相同也不行：设问不同，同类题只能覆盖其中一个）
     group_bad = []

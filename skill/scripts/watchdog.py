@@ -503,8 +503,16 @@ def run_audit(run_dir: Path, upto: str) -> int:
         lines.append("结论：不通过。按「怎么改」逐条纠正后重跑本脚本。")
     else:
         lines.append("结论：通过，本阶段没有偏差。")
-    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("\n".join(lines))
+    # 机器审计只追加，不覆盖语义 watchdog 写的偏差表：两者都是 00-watchdog.md 的一部分
+    block = "\n".join(lines)
+    if out.is_file():
+        prev = out.read_text(encoding="utf-8").rstrip()
+        body = prev + "\n\n## 机器审计（watchdog.py --audit，只追加）\n\n" + block + "\n"
+    else:
+        body = ("# 00-watchdog.md\n\n语义审计（空上下文 subagent）的偏差表写在上面，"
+                "机器审计只追加到末尾。\n\n" + block + "\n")
+    out.write_text(body, encoding="utf-8")
+    print(block)
     return 0 if not devs else 2
 
 

@@ -33,20 +33,61 @@ def find_tool(*names: str) -> str | None:
     return None
 
 
-def pdf_to_png(pdf: Path, out_dir: Path, dpi: int = 150) -> list[Path]:
+def parse_pages(spec: str | None) -> list[int] | None:
+    """把 "13-24" 或 "1-12,20" 解析成页码列表；不给就返回 None（整本）。"""
+    if not spec:
+        return None
+    out: list[int] = []
+    for part in str(spec).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            a, b = part.split("-", 1)
+            out.extend(range(int(a), int(b) + 1))
+        else:
+            out.append(int(part))
+    return out or None
+
+
+def pdf_to_png(pdf: Path, out_dir: Path, dpi: int = 150,
+               pages: list[int] | None = None) -> list[Path]:
+    """PDF 转页图；pages 给页码（1 基）时只转这一段。
+
+    同一个 PDF 既装试卷又装答案时，必须按页段分别转图，否则答案页会被
+    当成卷面页登记（见 00-run.md 的「同一份 PDF 兼作卷面与答案」）。
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     tool = find_tool("pdftoppm")
     if tool:
-        subprocess.run([tool, "-r", str(dpi), "-png", str(pdf), str(out_dir / "p")],
-                       capture_output=True)
-        pages = sorted(out_dir.glob("p-*.png"))
-        if pages:
-            return pages
+        cmd = [tool, "-r", str(dpi), "-png"]
+        contiguous = pages and pages == list(range(min(pages), max(pages) + 1))
+        if contiguous:
+            cmd += ["-f", str(min(pages)), "-l", str(max(pages))]
+        cmd += [str(pdf), str(out_dir / "p")]
+        subprocess.run(cmd, capture_output=True)
+        found = sorted(out_dir.glob("p-*.png"))
+        if pages and not contiguous:
+            keep = {f"p-{i:02d}.png" for i in pages}
+            keep |= {f"p-{i}.png" for i in pages}
+            for p in found:
+                if p.name not in keep:
+                    p.unlink(missing_ok=True)
+            found = sorted(out_dir.glob("p-*.png"))
+        if found:
+            return found
     gs = find_tool("gswin64c", "gswin32c", "gs")
     if gs:
         subprocess.run([gs, "-dNOPAUSE", "-dBATCH", "-sDEVICE=png16m", f"-r{dpi}",
                         f"-sOutputFile={out_dir / 'p-%02d.png'}", str(pdf)], capture_output=True)
-        return sorted(out_dir.glob("p-*.png"))
+        found = sorted(out_dir.glob("p-*.png"))
+        if pages:
+            keep = {f"p-{i:02d}.png" for i in pages} | {f"p-{i}.png" for i in pages}
+            for p in found:
+                if p.name not in keep:
+                    p.unlink(missing_ok=True)
+            found = sorted(out_dir.glob("p-*.png"))
+        return found
     raise SystemExit("找不到 PDF 转图工具（pdftoppm 或 ghostscript）")
 
 
@@ -134,6 +175,10 @@ def main() -> int:
                     help="答案 PDF，可重复；不给则用试卷目录下的 PDF")
     ap.add_argument("--scan-source",
                     help="答题卡目录；不给则从默认数据目录发现唯一年份目录")
+    ap.add_argument("--paper-pages", default="",
+                    help="试卷 PDF 只取这些页，如 1-12；同一个 PDF 兼作答案时必填")
+    ap.add_argument("--answer-pages", default="",
+                    help="答案 PDF 只取这些页，如 13-24；同一个 PDF 兼作卷面时必填")
     args = ap.parse_args()
 
     run_dir = Path(args.run)
@@ -152,10 +197,13 @@ def main() -> int:
 
     metrics: dict = {}
     with stage(run_dir, "ingest", metrics):
+        paper_pages = parse_pages(args.paper_pages)
+        answer_pages_sel = parse_pages(args.answer_pages)
         paper_base = DATA_DIR
         if data_paper.is_file():
             if data_paper.suffix.lower() == ".pdf":
-                paper_images = pdf_to_png(data_paper, run_dir / "01-paper" / "pages", args.dpi)
+                paper_images = pdf_to_png(data_paper, run_dir / "01-paper" / "pages",
+                                          args.dpi, paper_pages)
                 paper_base = run_dir
             elif data_paper.suffix.lower() in (".docx", ".doc"):
                 extractor = Path(__file__).with_name("extract_paper.py")
@@ -172,6 +220,19 @@ def main() -> int:
             pdfs = [(Path(p) if Path(p).is_absolute() else PROJECT_ROOT / p) for p in args.answers_source]
         else:
             pdfs = sorted(p for p in data_paper.glob("*.pdf") if p.is_file()) if data_paper.is_dir() else []
+        # 同一个 PDF 既当卷面又当答案时，必须按页段分开转图；否则答案页会被
+        # 静默算成卷面页（旧的尾页去重只在「卷面页数 > 答案页数」时触发）。
+        same = [p for p in pdfs if data_paper.is_file()
+                and p.resolve() == data_paper.resolve()]
+        if same and not (paper_pages and answer_pages_sel):
+            raise SystemExit(
+                "检测到试卷源与答案源是同一个文件：\n"
+                f"  {data_paper}\n"
+                f"  这段 PDF 里的页段必须显式分开，否则答案页会被当成卷面页登记。\n"
+                f"  两种做法任选：\n"
+                f"    1) 用 --paper-pages 1-12 --answer-pages 13-24 指定页段（推荐）；\n"
+                f"    2) 先用 pdfseparate/pdfunite（或 qpdf --pages）把答案段抽成单独 PDF，"
+                f"再用 --answers-source 指向它。")
         scans = {}
         for student_dir in sorted(p for p in data_scan.iterdir() if p.is_dir()):
             scans[student_dir.name] = iter_images(student_dir)
@@ -180,11 +241,12 @@ def main() -> int:
         conversions = []
         for pdf in pdfs:
             out_dir = run_dir / "01-paper" / "answers"
-            pages = pdf_to_png(pdf, out_dir, args.dpi)
+            pages = pdf_to_png(pdf, out_dir, args.dpi, answer_pages_sel)
             answer_pages.extend(pages)
             conversions.append({
                 "pdf": rel_display(pdf, DATA_DIR),
                 "pages": len(pages),
+                "page_selection": args.answer_pages or "全部",
                 "dpi": args.dpi,
                 "tool": "pdftoppm",
                 "output": str(out_dir.relative_to(run_dir)).replace("\\", "/"),
@@ -192,6 +254,7 @@ def main() -> int:
 
         # 试卷 PDF 若在答案 PDF 之后又贴了一遍答案页，尾部重复页不算卷面。
         # 判据用哈希相等，不靠页数猜；去掉的页记进日志与 inputs.dropped_tail_pages。
+        # 注意：两边都给了页段时不会再出现这种情况；这里保留给「卷面 PDF 自带答案尾页」的旧用法。
         dropped: list[str] = []
         if answer_pages and len(paper_images) > len(answer_pages):
             paper_hash = [sha256_file(p) for p in paper_images]
@@ -202,6 +265,8 @@ def main() -> int:
                 for p in cut:
                     p.unlink(missing_ok=True)
                 paper_images = paper_images[:-len(answer_pages)]
+                if not paper_images:
+                    raise SystemExit("尾页去重后卷面页为空：检查 --paper-pages 是否把整本都当成答案尾页了")
 
         inputs = {
             "paper": {
@@ -237,6 +302,9 @@ def main() -> int:
 
         log(run_dir, f"[ingest] 卷面 {len(paper_images)} 页, 答案 {len(answer_pages)} 页 "
                      f"(答案 PDF {len(pdfs)} 个, dpi={args.dpi})")
+        if paper_pages or answer_pages_sel:
+            log(run_dir, f"[ingest] 按页段转图：卷面 {args.paper_pages or '全部'}、"
+                         f"答案 {args.answer_pages or '全部'}；同一 PDF 兼作卷面与答案时必须显式给页段")
         if dropped:
             log(run_dir, f"[ingest] 试卷 PDF 末尾 {len(dropped)} 页与答案页哈希相同，按答案页处理，"
                          f"不重复计入卷面: {dropped[0]}..{dropped[-1]}")

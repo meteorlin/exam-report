@@ -154,7 +154,8 @@ def main() -> int:
                     blocking.append(f"{year} {b.get('id')}: 缺 topic")
                 # 答案不能是图片的文字说明：应挂 answerImage，或改写成可渲染的公式
                 _a = (b.findtext("answer") or "").strip()
-                if not aimg_raw and re.search(r"表示式为：|曲线示意|（见答案图）|见下图", _a):
+                if not aimg_raw and re.search(
+                        r"表示式为：|曲线示意|（见答案图）|见下图|↑↓|轨道表示式|结构简式为图", _a):
                     caption_answers.append(b.get("id"))
         # 入库终检：模型必须按题重做一遍并留下 self_check，否则闸门不放行
         sc = source_data.get("self_check") or {}
@@ -233,6 +234,23 @@ def main() -> int:
                 miss = [r for r in refs if r not in recs]
                 if miss:
                     blocking.append(f"{year}: {len(miss)} 张配图没有审计记录（{miss[:3]}）")
+                # 每张图必须记 order（出现顺序），否则下游配题只能靠模型猜多图先后
+                no_order = [r for r in refs if r in recs and "order" not in recs[r]]
+                if no_order:
+                    blocking.append(f"{year}: {len(no_order)} 张图缺 order（{no_order[:3]}）")
+                # 同一小问引用多张图时，sub@figure 的先后必须与 order 一致
+                bad_order = []
+                for q in qs:
+                    for sub in q.findall("sub"):
+                        lst = [x.strip() for x in (sub.get("figure") or "").split(";") if x.strip()]
+                        if len(lst) < 2:
+                            continue
+                        orders = [recs[x].get("order") for x in lst if x in recs and "order" in recs[x]]
+                        if len(orders) == len(lst) and orders != sorted(orders):
+                            bad_order.append(f"{q.get('no')}({sub.get('no')}):{'/'.join(lst)}")
+                if bad_order:
+                    blocking.append(f"{year}: {len(bad_order)} 处 sub@figure 的多图顺序与 figures.json 的 order 不一致"
+                                    f"（{bad_order[:3]}）")
                 bad_file, bad_hash, bad_l3 = [], [], []
                 for r in refs:
                     rec = recs.get(r)

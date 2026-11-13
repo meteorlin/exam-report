@@ -49,6 +49,14 @@ python skill/scripts/bank_check.py --bank 题库 --source-dir <真题目录> --y
 3. 终检：让模型按题把卷子重做一遍，逐空核对；结论写 `source.json` 的 `self_check`
    （`checked_blanks` 必须等于空白数）。
 4. 每张图都要有 caption（`figures.json`）；答案图的内容说明写 `source.json` 的 `answer_images`。
+4b. **答案是图的空必须挂 `answerImage`，不能只写文字转写**：答案区里是「⟦图:doc-NNN.png⟧」的位置
+   （轨道表示式、结构简式、装置图、曲线、晶胞投影），把那张图复制到 `<年份>/figures/answers/`，
+   在该空写 `<answerImage>figures/answers/<文件名></answerImage>`，`<answer>` 只留一句概括
+   （如「基态 Fe^{2+} 的 3d 电子轨道表示式」），细节交给图。`source.json` 的 `answer_images` 按空号
+   登记 `file` 与 `caption`。把图转写成「↑↓ ↑ ↑ ↑ ↑」这类文字，`bank_check.py` 会按
+   「答案写成了图片的文字说明」阻断（确属特殊情况在 `answer_text_waivers` 登记理由）。
+   图是下游配题时行内引用的唯一来源：题库丢了这张图，变式只能用 caption 顶，学生就看不到图。
+4c. **每张图要记 `order`（出现顺序）**：`figures.json` 里每张图必须有 `order`。卷面来源（有 `page` 与真实 `bbox`）按 `(page, y, x)` 排，`order_basis: page_bbox`；DOCX 来源（`bbox` 是 `[0,0,w,h]`、没有版面坐标）只能按 `(题号, 小问号或 0, 文档内先后)` 重建，`order_basis: question_sub`。`sub@figure` 里挂多张图时，必须按 `order` 从小到大用 `;` 拼，`bank_check.py` 会核对。下游配题、报告排版都按这个顺序，不靠模型判断「哪张先」。
 5. 题库必须覆盖真题源的每一年；**只交部分年份时用 `--years` 限定**，覆盖检查就不会误报。
 6. 不许按常识改原卷数据（Ksp、数值、条件）；不确定标 `ambiguous` 写进 `source.json`。
 7. 新考点编号只增不改，写进 `source.json` 的 `topics_added`，交人补录进考点枚举表。

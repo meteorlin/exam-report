@@ -18,6 +18,7 @@ python skill/scripts/read_store.py --run runs/<ts> --student <学生> --page 1 \
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import sys
 from pathlib import Path
@@ -108,6 +109,10 @@ def main() -> int:
     ap.add_argument("--checklist", required=True)
     ap.add_argument("--blocks", help="page_blocks 的输出目录，默认取 checklist 所在目录")
     ap.add_argument("--allow-unresolved", action="store_true")
+    ap.add_argument("--respect-adjudication", action="store_true",
+                    help="沿用 verify/pageN.xml 里已裁决（decision=resolved）的空："
+                         "它们不再计入待复核，文本取上一轮落库（裁决后）的 read-pN.json，"
+                         "这样裁决之后再跑一次本脚本仍能退出码 0，不必用 --allow-unresolved 绕闸门")
     args = ap.parse_args()
 
     run_dir = find_run_dir(args.run)
@@ -146,6 +151,31 @@ def main() -> int:
     needs_human = []
     ocr_diff = []
     ocr_flags = []
+    out_dir_early = run_dir / "02-scan" / args.student
+    # 上一轮裁决过的空：verify 里 decision=resolved，文本以裁决后落库的 read-pN.json 为准
+    adjudicated: dict[str, str] = {}
+    old_resolved: dict[str, etree._Element] = {}
+    if args.respect_adjudication:
+        vp = out_dir_early / "verify" / f"page{args.page}.xml"
+        rp = out_dir_early / f"read-p{args.page}.json"
+        resolved_ids: set[str] = set()
+        if vp.is_file():
+            try:
+                vroot = etree.parse(str(vp)).getroot()
+                for nit in vroot.findall("items/item"):
+                    if (nit.findtext("decision") or "").strip() == "resolved":
+                        resolved_ids.add(nit.get("id"))
+                        old_resolved[nit.get("id")] = nit
+            except Exception:  # noqa: BLE001
+                resolved_ids = set()
+                old_resolved = {}
+        if resolved_ids and rp.is_file():
+            try:
+                for x in (json.loads(rp.read_text(encoding="utf-8")).get("items") or []):
+                    if x.get("id") in resolved_ids:
+                        adjudicated[x["id"]] = str(x.get("text") or "")
+            except Exception:  # noqa: BLE001
+                adjudicated = {}
     for it in items_chk:
         bid = it["id"]
         a, b = m1.get(bid), m2.get(bid)
@@ -166,6 +196,14 @@ def main() -> int:
             text, empty = ta, False
             flags.append("ambiguous")
             needs_human.append(bid)
+
+        # 已裁决的空：沿用裁决后的文本，不再计入待复核（答复核由 verify 的 resolved 记录承担）
+        if bid in adjudicated:
+            text = adjudicated[bid]
+            empty = not text.strip()
+            flags = [f for f in flags if f not in ("ambiguous",)]
+            if bid in needs_human:
+                needs_human.remove(bid)
 
         # 画图空：空文本是正常的，不进“需复核”；OCR 也不参与。
         kind = str(it.get("kind") or "")
@@ -235,15 +273,19 @@ def main() -> int:
 
     # verify：两遍逐空对照，给 score/pack_verify 一个兼容记录
     vroot = etree.Element("result", schema="verify", version="1")
-    consistent = 100.0 * (len(merged) - len(needs_human)) / max(1, len(merged))
-    etree.SubElement(vroot, "meta", page=str(args.page), student=args.student,
-                     **{"pass": "1", "compared": "pass1-vs-pass2",
-                        "consistent": f"{consistent:.1f}"})
     vitems = etree.SubElement(vroot, "items")
+    bad_count = 0
     for x in merged:
         bid = x["id"]
+        if bid in old_resolved:
+            # 已裁决的空：原样沿用上一轮 verify 条目（含两遍文本、reason 与裁图）
+            vitems.append(copy.deepcopy(old_resolved[bid]))
+            bad_count += 1
+            continue
         a, b = m1[bid], m2[bid]
         same = x["id"] not in needs_human
+        if not same:
+            bad_count += 1
         it = etree.SubElement(vitems, "item", id=bid, consistent="true" if same else "false",
                               kind="char")
         ta = etree.SubElement(it, "text", **{"pass": "1"})
@@ -261,6 +303,10 @@ def main() -> int:
         decision.text = "consistent" if same else "needs-human"
         reason = etree.SubElement(it, "reason")
         reason.text = "两遍文本一致" if same else "两遍文本不一致，需复核"
+    consistent = 100.0 * (len(merged) - bad_count) / max(1, len(merged))
+    vroot.insert(0, etree.Element("meta", page=str(args.page), student=args.student,
+                                  **{"pass": "1", "compared": "pass1-vs-pass2",
+                                     "consistent": f"{consistent:.1f}"}))
     vnotes = etree.SubElement(vroot, "notes")
     etree.SubElement(vnotes, "note").text = "清单式读数的两遍文本对照；不含坐标。"
     vdir = out_dir / "verify"
@@ -273,6 +319,7 @@ def main() -> int:
         "page": args.page, "student": args.student,
         "checklist": len(want), "read": len(merged),
         "errors": errors, "needs_human": needs_human,
+        "adjudicated": sorted(adjudicated),
         "ocr_flags": ocr_flags, "ocr_diff": ocr_diff,
         "layout_crosscheck": cross,
         "ok": not errors and (args.allow_unresolved or not needs_human)

@@ -53,8 +53,9 @@ table{width:100%;border-collapse:collapse;font-size:9.5pt;margin:2mm 0 4mm}
 th,td{border:1px solid var(--line);padding:1.6mm 1.8mm;vertical-align:top}
 th{background:var(--soft);font-weight:600;text-align:left}
 td.num{text-align:right;font-variant-numeric:tabular-nums}
-.ans-inline{height:3.4em;width:auto;max-width:60%;vertical-align:middle;margin:0 3px;border:0}
-svg.figuse{display:block;max-width:100%;max-height:460px;margin:4px auto}
+.ans-inline{height:4.8em;width:auto;max-width:72%;vertical-align:middle;margin:0 3px;border:0}
+svg.figuse{display:block;height:52mm;width:auto;max-width:100%;margin:0 auto}
+svg.figuse.wide{height:auto;width:100%;max-height:120mm}
 .heat td{text-align:center;padding:1.2mm;font-size:8.5pt}
 .heat .q{font-size:8pt;color:#333}
 .heat .topic{font-size:7pt;color:#666;display:block}
@@ -79,11 +80,14 @@ body.hide-toc .clusterbar{left:0}
 .wrongbox{background:#fdf3f2;border-left:3pt solid var(--accent);padding:2mm 3mm;margin:2mm 0}
 .shot{margin:2.5mm 0;text-align:center}
 .shot img{max-width:100%;max-height:78mm;border:1px solid #ccc;padding:1.5mm;background:#fff}
-.figrow{display:flex;flex-wrap:wrap;gap:5mm;align-items:flex-start;margin:2.5mm 0}
-.figrow figure{margin:0;flex:1 1 0;min-width:120px;max-width:32%;text-align:center}
+/* 答题卡截图要能看清学生写的什么：占满行宽，不参与「统一高度」规则 */
+.shot svg.figuse{width:100%;height:auto;max-height:none}
+.figrow{display:flex;flex-wrap:wrap;gap:4mm;align-items:flex-end;justify-content:center;margin:2.5mm 0}
+.figrow figure{margin:0;flex:0 0 auto;max-width:100%;text-align:center}
 .figrow figure img{max-width:100%;max-height:70mm;border:1px solid #ccc;padding:1.5mm;background:#fff}
-.figrow figure:only-child{max-width:62%;flex:0 1 auto}
 .figrow figcaption{font-size:9pt;color:#555;margin-top:1mm}
+/* 练习题的图同样统一高度，只是给得更足一些 */
+.practice svg.figuse{height:62mm}
 .practice{margin-top:5mm;background:#f6f8fc;border:1px solid #dbe2ef;border-left:4pt solid #6b7c93;border-radius:3px;padding:3mm 3.5mm 3.5mm}
 .practice h4{margin:0 0 2mm;color:#33415c}
 .practice .stem{font-size:10pt;white-space:pre-line}
@@ -99,7 +103,7 @@ body.hide-toc .clusterbar{left:0}
 .tbl th{background:#f1f4f9;font-weight:600;text-align:left}
 .sub-opt{margin:0.5mm 0 0.5mm 2.6em;padding-left:1.35em;text-indent:-1.35em;line-height:1.7;color:#333}
 .sub-opt b{color:#555}
-.ans-img img{max-width:220px;display:block;margin:4px 0;border:1px solid #d6dbe4}
+.ans-img img{max-width:360px;width:100%;display:block;margin:4px 0;border:1px solid #d6dbe4}
 .ans-img .cap{color:#6b7280;font-size:12px}
 .prefill{font-style:italic;color:#1d4ed8}
 .prefill-line{color:#333}
@@ -436,10 +440,13 @@ def fill_blanks(text: str, answers: list[str]) -> str:
 def sub_chain_html(q: dict, target_sub: str,
                    sub_figs: dict[str, list] | None = None,
                    target_blanks: set | None = None) -> str:
-    """按小问逐段输出：目标小问之前的空全部预填；目标小问内只留该卡的目标空，其余也预填。"""
+    """按小问逐段输出：目标小问之前的空全部预填；目标小问内只留该卡的目标空，其余也预填。
+
+    选择题（type=choice，只有一个 sub）也要输出这一问的设问与 A–D 选项：
+    报告卡片必须能独立阅读，只印题干材料时老师看不到「问的是什么、选的是哪个」。
+    选择题的 sub 通常没有空线，fill_keep 不会把答案印进设问；答案只出现在作答行。
+    """
     if not q.get("subs"):
-        return ""
-    if q.get("type") == "choice" and len(q["subs"]) == 1:
         return ""
     order = sorted(q["subs"], key=lambda s: (len(s), s))
     try:
@@ -458,7 +465,9 @@ def sub_chain_html(q: dict, target_sub: str,
         if i > cut:
             break
         text = q["subs"].get(sno) or ""
-        label = f"（{sno}）" if not text.startswith("（") else ""
+        # 选择题只有一个 sub 时不要加「（1）」序号，读数时像题号不像小问
+        label = "" if q.get("type") == "choice" else (
+            f"（{sno}）" if not text.startswith("（") else "")
         items = per_sub.get(sno, [])
         keep = set() if i < cut else (target_blanks or set())
         body, inline_opts = split_sub_html(text, items, keep)
@@ -542,7 +551,11 @@ def img_tag(path: Path) -> str:
         return '<div class="gap">[缺图] ' + html.escape(str(path)) + "</div>"
     uri, w, h = data_uri(path)
     key = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-    return f'<svg class="figuse" viewBox="0 0 {w} {h}"><use href="#img-{key}"/></svg>'
+    # 宽高只作为内在比例：显示尺寸由 CSS 统一高度决定，这里不再做 dpi 换算
+    wide = (w / h) > 3.2 if h else False
+    cls = "figuse wide" if wide else "figuse"
+    return (f'<svg class="{cls}" viewBox="0 0 {w} {h}" '
+            f'width="{w}" height="{h}"><use href="#img-{key}"/></svg>')
 
 
 
@@ -772,18 +785,32 @@ def main() -> int:
                  else f"<tr>{cells}</tr>")
     parts.append(f'<table class="heat"><tr>{"<th>学生</th>" if multi else ""}{head}</tr>{body}</table>')
 
-    # 扣分考点（按题）
-    parts.append(f"<h3>被扣分的考点</h3><table><tr>{'<th>学生</th>' if multi else ''}<th>题号</th><th>考点</th><th>扣分</th></tr>")
+    # 扣分考点（按题 × 考点，只列真正失分的考点，扣分按该考点的空算）
+    parts.append(f"<h3>被扣分的考点</h3><table><tr>{'<th>学生</th>' if multi else ''}"
+                 "<th>题号</th><th>考点</th><th>涉及空号</th><th>扣分</th></tr>")
     for s in students:
         for q in qnos:
             got = s["questions"].get(q, {}).get("got", 0)
             mx = s["questions"].get(q, {}).get("max", paper[q]["points"])
-            if got < mx - 1e-6:
-                topics_q = sorted({b["topic"] for b in paper[q]["blanks"].values()})
-                lead = f"<td>{html.escape(s['id'])}</td>" if multi else ""
+            if got >= mx - 1e-6:
+                continue
+            per_topic: dict[str, dict] = {}
+            for bid, b in paper[q]["blanks"].items():
+                d = s["blanks"].get(bid)
+                if not d:
+                    continue
+                lost = round(d["max"] - d["got"], 2)
+                if lost <= 1e-6:
+                    continue          # 满分考点不列
+                rec = per_topic.setdefault(b["topic"], {"lost": 0.0, "blanks": []})
+                rec["lost"] += lost
+                rec["blanks"].append(bid)
+            lead = f"<td>{html.escape(s['id'])}</td>" if multi else ""
+            for t, rec in sorted(per_topic.items(), key=lambda kv: -kv[1]["lost"]):
                 parts.append(f"<tr>{lead}<td>{q}</td>"
-                             f"<td>{html.escape('、'.join(t + ' ' + topic_names.get(t, '') for t in topics_q))}</td>"
-                             f"<td class='num'>{mx - got:g}</td></tr>")
+                             f"<td>{html.escape(t + ' ' + topic_names.get(t, ''))}</td>"
+                             f"<td class='small'>{html.escape('、'.join(rec['blanks']))}</td>"
+                             f"<td class='num'>{rec['lost']:g}</td></tr>")
     parts.append("</table>")
 
     # 考点聚合
@@ -809,9 +836,14 @@ def main() -> int:
     parts.append("<h3>问题聚类与可提分</h3>")
     for s in students:
         parts.append(f"<h4>{html.escape(s['id'])}（可提分合计 {sum(c['lost'] for c in s['clusters']):g} 分，总分 + 可提分 = {s['total'] + sum(c['lost'] for c in s['clusters']):g}）</h4>")
-        parts.append("<table><tr><th>问题描述</th><th>涉及题号</th><th>涉及空号</th><th>可提分</th><th>接下来两周怎么练</th></tr>")
+        parts.append("<table><tr><th>问题描述</th><th>涉及题号</th><th>涉及考点</th><th>涉及空号</th><th>可提分</th><th>接下来两周怎么练</th></tr>")
         for c in s["clusters"]:
-            parts.append(f"<tr><td>{html.escape(c['name'])}</td><td>{html.escape(c['topics'])}</td>"
+            qs = sorted({s["blanks"][b]["question"] for b in c["blanks"] if b in s["blanks"]},
+                        key=lambda x: int(x) if x.isdigit() else 99)
+            topics = "、".join(t for t in (c["topics"] or "").split(";") if t)
+            parts.append(f"<tr><td>{html.escape(c['name'])}</td>"
+                         f"<td class='num'>{html.escape('、'.join('Q' + q for q in qs))}</td>"
+                         f"<td class='small'>{html.escape(topics)}</td>"
                          f"<td class='small'>{html.escape('、'.join(c['blanks']))}</td>"
                          f"<td class='num'>{c['lost']:g}</td>"
                          f"<td class='small'>{fh(c['advice'])}</td></tr>")
@@ -937,9 +969,13 @@ def wrong_html(s: dict, ws, cluster_name: str = "") -> str:
     order = sorted(qq["subs"], key=lambda x: (len(x), x))
     target_sub = max(subs, key=lambda x: order.index(x) if x in order else 0) if subs else "1"
     stem = qq["stem"]
-    subs_html = sub_chain_html(qq, target_sub)
+    # 题干里已经用「表：选项｜…」把四条说法列全时，不要再把 <option> 印一遍：
+    # 卡上会先出现一张带 A–D 的表，紧接着又出现 A．…D．，同一组选项说两遍。
+    table_opts = bool(re.search(r"表：[^。]{0,40}选项", stem or ""))
+    qq_opts = [] if table_opts else qq["options"]
+    # subs_html 在下面拿到 sub_figs 之后再生成（这里只是占位，避免重复计算）
     # 只有「整题共用」的选项在这里统一列出；小问选项由 sub_chain_html 逐段印
-    q_opts = [(k, v) for k, v, sub in qq["options"] if not sub]
+    q_opts = [(k, v) for k, v, sub in qq_opts if not sub]
     opts = "".join(f"<p class='field'><b>{k}．</b>{fh(v)}</p>" for k, v in q_opts)
     anchors = "".join(f'<span id="{anchor_id(b)}"></span>' for b in blanks)
     rows = []
@@ -1003,7 +1039,7 @@ def wrong_html(s: dict, ws, cluster_name: str = "") -> str:
     for k in sub_figs:
         sub_figs[k] = list(dict.fromkeys(sub_figs[k]))
     q_fig_html = fig_row(q_figs)
-    subs_html = sub_chain_html(qq, target_sub, sub_figs, set(blanks))
+    subs_html = sub_chain_html({**qq, "options": qq_opts}, target_sub, sub_figs, set(blanks))
     practice_body = practice_html(practice["stem"], pfig_html or "")
     return f"""
 <div class="item" id="{anchor_id(blanks[0])}">

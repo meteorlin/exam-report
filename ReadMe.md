@@ -1,4 +1,4 @@
-# 化学考试学情报告需求（2026-11-12 版）
+# 化学考试学情报告需求（2026-11-14 版）
 
 本文是这套学情报告系统的当前需求与实现口径。读者可以没接触过项目：只读这一份，就知道现在跑什么链路、哪些做法已经废弃、做到什么程度算合格。
 
@@ -104,7 +104,7 @@
 }
 ```
 
-3. 只允许 `id`、`text`、`empty`、`flags`；出现 `bbox`、`grid`、`span`、`bands`、`polygon` 直接失败。
+3. 只允许 `id`、`text`、`empty`、`flags`，作图空另带 `note`（一句话写清画了什么）；出现 `bbox`、`grid`、`span`、`bands`、`polygon` 直接失败。
 4. 空答写 `empty: true`；画图空写 `empty: true` 加 `flags: ["drawing"]`。
 5. 同一题多个小问按清单顺序读，不把上一空文字并到下一空。
 6. 第二遍另起空上下文，不看第一遍结果。
@@ -128,6 +128,34 @@
 2. 归因按错空写“为什么错”，配同考点同题型变式；题库无覆盖时标缺口。
 3. 报告按三部分装配，单文件 HTML，图片内嵌。
 4. 冻结在 60 秒窗口内文件修改时间与 SHA256 不变；冻结后再评审。
+5. 审阅改成“老师只改转录”：分数、错因、参考答案都只读；agent 落盘后按新作答重判、重写归因，再 `rerender.py` 重出报告。
+
+### 3.10 题库浏览与编辑（旁路）
+
+1. `bank_ui.py` 出单文件 HTML：`--mode readonly` 是浏览页，不渲染任何编辑控件；`--mode edit` 是编辑页，带补丁导出。
+2. 编辑页是 IDE 式布局：最左 46px 图标栏切“目录 / 待提交”，中左 300px 功能区，右侧作业区；目录按年份列题号，点一条跳转并跟随滚动高亮。
+3. 每个可改字段是一圈虚线框：点一下变成编辑框，框顶提示“按 Esc 返回预览”，Esc 或点到别处回到渲染态。
+4. 可改字段：`stem`、`option`、`sub`、`answer`、`rule`、`caption`（图注）、`figure`（换图按 SHA-256 校验并走 `media/`）。
+5. “待提交”实时列 diff，图标角标显示条数；导出 `.bankpatch`（JSON，可再打成 zip）后页面锁定。
+6. 落盘走 `apply_bank_patch.py`：校验格式与 `edit_id`、三方合并（`base_fingerprint` + 旧值）、备份、跑 `validate_xml.py` 与 `bank_check.py`，任一步失败整份回滚。
+7. 题库在 `runs/<ts>/bank`，改完会让该批次的 `freeze.json` 失效，交付前必须重新冻结。
+
+### 3.11 批次审阅与重判
+
+1. `review_ui.py` 出 `_ui/review/batch-review.html`：每个空一行，列“空 / 学生作答 / 参考答案 / 得分 / 错因”。
+2. 老师只改“学生作答”（作图空改的是 `note` 里那句画面描述）；参考答案、得分、错因都只读——参考答案属于卷面 gt，改它要让全批重判。
+3. 答题卡按题块吸顶展示，跨页的题并排两张；截图不叠任何 bbox 框。
+4. 目录列出每个题块并标“失 X/Y”，按丢分程度着色。
+5. 导出 `.reviewpatch`（version 2，字段 `text` / `note` / `got`）；`answer`、`cause` 会被拒。
+6. agent 侧 `apply_review_patch.py --check|--write`：写 `read-p*.json` 的同时同步 `transcribe-section-*.xml`（报告读的是后者）；有得分改动跑 `score.py` 与聚类收拢，再 `rerender.py`。
+7. 转录改过的空必须重判：按新作答重新给分、重写 `cause`，再重渲染。脚本结束会打印“待重判”清单。
+8. `cause` 必须自包含：只写这道题与这次作答，禁止“转录改为…”“原来写…”“此前…”这类依赖修改过程的表述；`report_lint.py` 直接阻断。
+
+### 3.12 交付
+
+1. 报告就是 `05-report/<姓名>/report.html`，单文件、图片 base64 内嵌；审阅补丁落盘后由 `rerender.py` 自动重出。
+2. 交付前依次跑：`score.py`（分数同源）→ `report_lint.py`（报告体检）→ `release.py --write`（记一轮准出清单与哈希）→ `freeze_check.py`（重新冻结）→ `verify_pack.py`（结论必须“通过”）。
+3. 交给老师的是每人一份 HTML 附件；当前没有 zip 打包脚本。
 
 ## 四、判据总表
 
@@ -145,13 +173,17 @@
 | 判分 | 采分点合计等于题分；空答 0 分；判分与理由一致 |
 | 分数同源 | 总分、热力图、聚类表由逐题数据现算；总分加可提分等于 100 |
 | 报告 | 单文件 HTML，图片 base64 内嵌，断网可读 |
+| 题库补丁 | 格式与 `edit_id` 通过、三方合并无冲突、`validate_xml` 与 `bank_check` 退出码 0；失败整份回滚 |
+| 审阅补丁 | 指纹与 session 校验通过；字段只允许 `text/note/got`；冲突逐条报；写盘失败整份回滚 |
+| 转录改动 | 改过 `text` 的空必须重判并重写 `cause`，报告随之重出 |
+| 错因写法 | 自包含，不出现「转录改为」「原来写」等依赖上下文的词（`report_lint.py` 阻断） |
 | 冻结 | 观察窗口内修改时间与 SHA256 不变 |
 | 时限 | 单页脚本阶段约 3 到 5 秒；整批目标 5 分钟，模型读数另计 |
 
 ## 五、模型输出规范
 
 1. 02 的逐空读数是 JSON，这是唯一例外；形状由 `read_store.py` 强制，不允许自由文本。
-2. 02 读数只允许 `id`、`text`、`empty`、`flags`；不允许任何坐标。
+2. 02 读数只允许 `id`、`text`、`empty`、`flags` 与作图空的 `note`；不允许任何坐标。
 3. 03 到 05 的判分、归因、报告仍用 XML，按 `skill/schema/` 的 xsd 校验；根节点写 `schema` 与 `version`，下挂 `meta`、`items`、`notes`。
 4. `transcribe-section-*.xml` 由 `read_store.py` 从读数生成，不是模型直接写。
 5. `paper.xml` 当前为 v1：题号、空号、设问、答案、分值、考点、图表。v2 的“题与设问分离”在 P2 迁移。
@@ -167,6 +199,9 @@
 6. 单学生没有第二份冗余，空答判断靠清单与两遍读数；存疑就停。
 7. `runs/20261112-0100-2025广东化学` 是改造前的 run，冻结与旧链路产物不能当新链路的通过结论；改造后需要按新链路重跑一遍。
 8. 真实模型两遍读数还没有在脚本里自动派发；`read_store.py` 只负责校验与落库。
+9. 选择题没有逐题坐标，审阅页的答题卡不框选择题区域；要框得先在解析阶段补每行的 y 范围。
+10. 审阅页不提供参考答案与错因入口；这两样影响全批，改它们要走题库编辑或重跑 04。
+11. 报告交付暂无 zip 打包脚本，学生多时逐个附件发。
 
 ## 七、目录与产物
 
@@ -188,6 +223,10 @@ runs/<时间戳>-<卷面标识>/
   04-analysis/<姓名>/analysis.xml
   05-report/report.xml、report.html
   06-review/freeze.json、packet.md、review-*.md
+  _ui/
+    bank-view.html、bank-editor.html、state.json
+    review/batch-review.html、review-history.json
+    release/recheck-r<轮>.json、archive/
 ```
 
 ## 八、历史方案（已废弃）
@@ -215,6 +254,9 @@ runs/<时间戳>-<卷面标识>/
 | 答题卡 02 清单式读数 | 脚本已实现并回归；真实模型两遍读数待按新链路重跑 |
 | 判分 03 / 归因 04 / 报告 05 | 沿用现有脚本；P0 分支已接 |
 | 冻结 06 / 评审 07 | 沿用现有；旧 run 冻结不适用于新链路 |
+| 题库浏览与编辑页 | 已实现；补丁校验、落盘、闸门与回滚已回归 |
+| 批次审阅页 | 已实现；老师只改转录，分数与归因由 agent 重判重写 |
+| 交付打包 | 每人一份 HTML；暂无 zip 打包脚本 |
 | 全流程重跑 | 待做 |
 
 ## 十、运行入口
@@ -244,4 +286,16 @@ python skill/scripts/read_store.py --run runs/<ts> --student <学生> --page 1 \
   --blocks 02-scan/<学生>/blocks-p1
 ```
 
-4. 全流程仍按 `skill/workflow/README.md` 的 0 到 7 串行；每个阶段过闸门再进下一步。
+4. 题库浏览/编辑与批次审阅（旁路，随时可开）：
+
+```bash
+python skill/scripts/bank_ui.py --bank runs/<ts>/bank                       # 浏览页
+python skill/scripts/bank_ui.py --bank runs/<ts>/bank --mode edit --filter year=2025
+python skill/scripts/review_ui.py --run runs/<ts>
+python skill/scripts/apply_review_patch.py --run runs/<ts> --patch x.reviewpatch --check
+python skill/scripts/apply_review_patch.py --run runs/<ts> --patch x.reviewpatch --write
+```
+
+5. 交付前：`score.py` → `report_lint.py` → `release.py --write` → `freeze_check.py` → `verify_pack.py`（结论必须“通过”）。
+
+6. 全流程仍按 `skill/workflow/README.md` 的 0 到 7 串行；每个阶段过闸门再进下一步。

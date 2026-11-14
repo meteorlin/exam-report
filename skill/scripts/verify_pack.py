@@ -902,7 +902,8 @@ def main() -> int:
     add("冻结清单哈希复核", not changed, str(changed[:5]))
     add("定稿冻结通过", frozen.get("verdict") == "frozen" and not changed,
         f"files={frozen.get('files')} stable={frozen.get('stable_s')}s changed={len(changed)}")
-    # 冻结后新增的产物同样算改动；work/ 与 06-review/ 是过程与评审记录，不计。
+    # 冻结后新增的产物同样算改动；work/、06-review/ 与 _ui/ 是过程、评审与
+    # 交互页面的工作区，不计入交付产物。
     extras = []
     if frozen.get("manifest"):
         manifest = set(frozen["manifest"])
@@ -910,7 +911,7 @@ def main() -> int:
             if not p.is_file():
                 continue
             rel = p.relative_to(run_dir).as_posix()
-            if rel in manifest or rel.startswith(("06-review/", "work/")):
+            if rel in manifest or rel.startswith(("06-review/", "work/", "_ui/")):
                 continue
             if rel in ("00-run.log", "00-watchdog.md"):
                 continue

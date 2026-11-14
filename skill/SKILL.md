@@ -57,7 +57,8 @@ uns/ 必须可写；data/ 里只读的答题卡与真题一份都不许改。
 2. 配题带图：变式引自题库某题且该题有图时，`practice/figure` 必须有图、文件必须存在，而且**必须是那道题的图**（哈希对得上）。不允许把有图的题改写成纯文字题干绕过，也不允许拿本卷或其他题的图顶上。
 3. **禁止用脚本批量改写变式的 `stem`/`answer`/`solution`/`figure`**。变式只能逐条写、逐条核：题干的条件必须够答出答案，设问必须和答案对得上，图必须属于这个设问。批量替换一律按不合格处理，返工重写。
 4. 变式交付前做四要素核对（题干条件、设问、答案、图），由独立 subagent 逐条抽，抽到一条对不上就阻断。
-5. 空答只指「没有任何可见作答」；作图空画了东西要记 `empty:false` + `text:（作图）`，报告里不许把它写成「（空答）」。真正没有可见作答的空，报告里按 05-report 的写法标「（空答）」或「未作答」均可，别和作图空混在一起。
+5. 空答只指「没有任何可见作答」；作图空画了东西要记 `empty:false` + `text:（作图）` + `note`（一句话写清画了什么），报告里不许把它写成「（空答）」。真正没有可见作答的空，报告里按 05-report 的写法标「（空答）」或「未作答」均可，别和作图空混在一起。
+5b. 归因（cause）必须自包含：只讲这道题与这次作答，禁止「转录改为…」「改成…」「原来写…」「此前…」这类依赖修改过程的表述。报告是独立交付物，读者看不到补丁与改前改后；`report_lint.py` 会拦。
 6. **聚类名＝知识板块＋短板**：老师只看标题就应知道学生哪块知识薄弱、薄弱在哪一步（如「实验设计：变量控制漏项」）。禁止用「整段空答」「放弃作答」「粗心」「选择题失分」「19 题」这类临场表现或卷面形式命名；空答要按所属知识点并入相应聚类，在 `cause` 里写「未作答」。只写知识板块不说短板也不算通过。
 7. 配题优先来自题库的同考点同题型题；**选题只看考点与题型，不按“有没有图”筛选**——抽到有图的题就用它，图必须一起带进来。题库确实没有同考点同题型题时才自编，并在 `gap` 写明。
 8. 题库必须覆盖用户提供的真题源的每一年：`bank_check.py --source-dir <真题源目录>` 的覆盖检查，缺年份直接阻断；没给源目录就跳过这项检查并在 `notes` 说明。缺年份时配题只能写 `variant="自编"` 并在 `gap` 说明，不许拿本卷图充当他题图。
@@ -128,6 +129,8 @@ python skill/scripts/watchdog.py --run runs/<ts> --audit --stage 6
 | 判分 | 只重判某个学生或某个空 | `paper.xml`、转录 | `score.xml`、`scores.json` | [03-score](workflow/03-score.md) |
 | 归因与配题 | 只补错因或变式 | `scores.json`、`paper.xml` | `analysis.xml`（含聚类） | [04-analysis](workflow/04-analysis.md) |
 | 报告 | 只重渲染，或改文案 | `scores.json`、`analysis`、`paper.xml`、块 | `report.xml`、每生一份 `05-report/<姓名>/report.html` | [05-report](workflow/05-report.md) |
+| 批次审阅 | 老师要逐空复核，或交回一个 `.reviewpatch` | 运行目录、`score.xml`、`analysis.xml`、块图 | `_ui/review/batch-review.html`、`_ui/comments.json`、`_ui/release/` | [05b-review](workflow/05b-review.md) |
+| 题库浏览与补丁 | 老师要看题库，或交回一个 `.bankpatch` | 题库目录、补丁文件 | `_ui/bank-view.html`、落盘记录 | [08-edit](workflow/08-edit.md) |
 | 冻结与自检 | 任何阶段之后要定稿 | 已完成的运行目录 | `freeze.json`、`packet.md` | [06-freeze](workflow/06-freeze.md) |
 | 强校验 | 用户要求时 | 冻结后的运行目录 | `review-*.md` | [07-review](workflow/07-review.md) |
 
@@ -145,6 +148,9 @@ python skill/scripts/watchdog.py --run runs/<ts> --audit --stage 6
 | 评审清单 | [templates/review-checklist.md](templates/review-checklist.md) |
 | 图表与逐空裁剪协议 | [workflow/crop-protocol.md](workflow/crop-protocol.md) |
 | 跨年题库 | 由用户提供，放在 skill 外；`bank_figures.py` 配图入库，`bank_check.py` 闸门 |
+| 题库浏览与编辑 | `bank_ui.py` 出浏览页或编辑页（含换图）；`bank_patch.py` 补丁格式与三方合并；`apply_bank_patch.py` 落盘、跑闸门、失败回滚；`pack_bank_patch.py` 压成 zip 载体 |
+| 重配题与重渲染 | `split_practice.py` 把变式抽成 `practice.json`；`rerender.py` 重跑 `build_report` 与每生 HTML，不重跑识别 |
+| 批次审阅与准出 | `review_ui.py` 出审阅页；`review_store.py` 管评论与清单；`apply_review_patch.py` 合并评论、改判分、重出报告；`set_cause.py` 改写归因；`release.py` 准出闸门 |
 | 全局约束、串联顺序、通过线 | [workflow/README.md](workflow/README.md) |
 | 排错与已知取舍 | [workflow/troubleshooting.md](workflow/troubleshooting.md) |
 

@@ -17,6 +17,7 @@
 | 5 | 报告 | `scores.json`、`analysis`、`paper.xml`、块 | `report.xml`、每生一份 `05-report/<姓名>/report.html` | `05-report.md` |
 | 6 | 冻结与自检 | 已完成的运行目录 | `freeze.json`、`packet.md` | `06-freeze.md` |
 | 7 | 强校验 | 冻结后的运行目录 | `review-*.md` | `07-review.md` |
+| 旁路 | 题库浏览与补丁 | 题库目录；老师导出的 `.bankpatch` | `_ui/bank-view.html`、落盘记录 | `08-edit.md` |
 
 提示词在 `../prompts/`，与环节一一对应；校验清单位于 `../templates/review-checklist.md`。故障排查与已知取舍见 `troubleshooting.md`。卷面图表先取版面候选再按 L1 到 L3 确认；答题卡按 OCR 题块、`paper.xml` 空号清单与两遍逐块读数，两个口径都写在 `crop-protocol.md`。
 

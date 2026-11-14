@@ -16,6 +16,9 @@ from pathlib import Path
 from lxml import html as LH
 
 RAW_MARKS = ["表格｜", "［图］", "⟦图", "^{", "_{", "resolved", "flag：", "块 id"]
+META_CAUSE = ["转录改为", "转录改成", "转录改", "改成了", "改成", "修改后", "原来写",
+              "原来写的", "此前", "刚才", "上面提到", "前面提到", "老师改", "已改",
+              "原写", "之前写"]
 SENT_SPLIT = re.compile(r"[。！？；]")
 
 
@@ -68,6 +71,19 @@ def check(path: Path) -> list[str]:
         for key in ("学生作答", "参考答案", "同类题训练"):
             if key not in body:
                 errs.append(f"{tag}: 缺「{key}」")
+        # 归因必须自包含：不能依赖“上次怎么写的/转录改成了什么”这类会话上下文
+        for fld in it.iter("div"):
+            if "field" not in (fld.get("class") or ""):
+                continue
+            k = fld.find("span")
+            ktext = (k.text_content() if k is not None else "").strip()
+            if not ktext.startswith("为什么错"):
+                continue
+            cause = text_of(fld)
+            for meta in META_CAUSE:
+                if meta in cause:
+                    errs.append(f"{tag}: 归因依赖上下文（出现「{meta}」），要写成本身能读懂的句子")
+                    break
 
     # 练习题内联表格：预填跨单元格、预填内含表格分隔符、行内列数不一致
     for ti, tb in enumerate(doc.iter("table")):

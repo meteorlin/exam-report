@@ -54,7 +54,8 @@ def main() -> int:
         raise SystemExit(f"题库目录不存在: {bank}")
 
     years = ([y.strip() for y in args.years.split(",") if y.strip()] if args.years
-             else sorted(p.name for p in bank.iterdir() if p.is_dir() and not p.name.startswith("_")))
+             else sorted(p.name for p in bank.iterdir()
+                         if p.is_dir() and not p.name.startswith(("_", "."))))
     blocking: list[str] = []
     warn: list[str] = []
     rows = []

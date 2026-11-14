@@ -13,6 +13,7 @@ from pathlib import Path
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import practice_io  # noqa: E402
 from common import SCHEMA_DIR, find_run_dir, log, read_json, write_json  # noqa: E402
 from validate_xml import validate_one  # noqa: E402
 
@@ -221,11 +222,20 @@ def load_score_reasons(run_dir: Path, student: str) -> dict[str, str]:
     return {b: "；".join(dict.fromkeys(rs)) for b, rs in out.items()}
 
 
+def load_practice_override(run_dir: Path, student: str) -> dict[str, dict]:
+    """04-analysis/<学生>/practice.json 存在时按空覆盖 analysis.xml 里的变式。
+
+    重配题只写这一份文件，不重写 analysis.xml，cause 与判分都不会被顺手改掉。
+    """
+    return practice_io.load_override(run_dir, student)
+
+
 def load_analysis(run_dir: Path, student: str) -> tuple[dict[str, dict], list[dict]]:
     path = run_dir / "04-analysis" / student / "analysis.xml"
     root = etree.parse(str(path)).getroot()
     by_blank: dict[str, dict] = {}
     clusters = []
+    override = load_practice_override(run_dir, student)
     for it in root.findall("items/item"):
         p = it.find("practice")
         data = {
@@ -237,7 +247,7 @@ def load_analysis(run_dir: Path, student: str) -> tuple[dict[str, dict], list[di
             "evidence": it.get("evidence"),
         }
         for b in blank_list(it.get("blank")):
-            by_blank[b] = data
+            by_blank[b] = practice_io.merge(data, override.get(b))
     for c in root.findall("items/cluster"):
         clusters.append({
             "id": c.get("id"), "name": c.get("name"), "topics": c.get("topics"),

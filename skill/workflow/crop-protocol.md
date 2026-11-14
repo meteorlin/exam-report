@@ -30,7 +30,7 @@
 2. 题块内的小问归属由 `paper.xml` 的清单决定；OCR 标签只用于对齐，不作为唯一依据。
 3. 并排空没有独立标签时，清单数量负责提示模型分开；P0 不给逐空框，报告用题块截图。
 4. 空答照样在清单里，不因没有墨迹就跳过。
-5. 画图区在清单里标 `kind=drawing`：画了东西写 `empty: false` + `text: "（作图）"` + `flags: ["drawing"]`，不描述画面；虚线框全空才写 `empty: true` + `drawing`。
+5. 画图区在清单里标 `kind=drawing`：画了东西写 `empty: false` + `text: "（作图）"` + `flags: ["drawing"]`，并在 `note` 里一句话写清画了什么；虚线框全空才写 `empty: true` + `drawing`。
 
 ### 谁执行
 

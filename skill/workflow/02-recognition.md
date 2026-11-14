@@ -78,7 +78,7 @@ python skill/scripts/page_blocks.py --run runs/<ts> --student <学生> --page <�
 1. 清单里的每个空号恰好出现一次，不省略、不重复、不新增。
 2. 只允许 `id`、`text`、`empty`、`flags`；出现 `bbox`、`grid`、`span`、`bands` 等坐标字段直接判失败。
 3. 空答写 `"empty": true`，不要写“无”“未作答”“/”。空答的定义是**该空没有任何可见作答**；图上写了字、画了图、标了箭头都不算空答。空答是文本结论，不由像素判。
-4. 看不准写 `flags: ["ambiguous"]`，不猜；画图空（`kind=drawing`）画了东西就写 `"empty": false, "text": "（作图）", "flags": ["drawing"]`，虚线框全空才写 `"empty": true, "flags": ["drawing"]`。
+4. 看不准写 `flags: ["ambiguous"]`，不猜；画图空（`kind=drawing`）画了东西就写 `"empty": false, "text": "（作图）", "flags": ["drawing"]`，并在 `note` 里用一句话写清画了什么（只描述画面，不判对错）；虚线框全空才写 `"empty": true, "flags": ["drawing"]`，`note` 写 `"未作答"`。
 5. 同一题块里的多个小问按清单顺序读，不把上一空的文字并到下一空。
 5b. **页与页并行、两遍一次发满**：2 名学生 × 2 页 × 2 遍 = 8 个空上下文 subagent 一次发出，不要一页一页等；记一行 `log_parallel.py --stage 02 --units <页数> --agents <8>`。
 6. 两遍独立：第二遍不看第一遍 JSON，另起空上下文 subagent；两遍只比文本，框由题块固定。

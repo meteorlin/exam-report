@@ -213,6 +213,7 @@ def main() -> int:
                 needs_human.remove(bid)
             merged.append({"id": bid, "text": text, "empty": empty,
                            "flags": sorted(set(flags)),
+                           "note": str(it.get("note") or "").strip(),
                            "question": it.get("question") or "",
                            "sub": it.get("sub"), "kind": kind,
                            "block_key": it.get("block_key") or ""})

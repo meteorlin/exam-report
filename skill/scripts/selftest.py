@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import sys
 from pathlib import Path
 
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bank_patch import validate_patch  # noqa: E402
 from common import (PROJECT_ROOT, SCHEMA_DIR, find_run_dir, formula_html, norm_text,
                     parse_bbox)  # noqa: E402
 from validate_xml import validate_one  # noqa: E402
@@ -60,6 +62,29 @@ def main() -> int:
     eq("escape", formula_html("a<b"), "a&lt;b")
     eq("norm", norm_text("A, B（C）"), "abc")
     eq("bbox", parse_bbox("1 2 3 4"), (1, 2, 3, 4))
+
+    # bank-patch：一条正例加七条反例，反例必须被拦住
+    good_patch = {
+        "kind": "bank-patch", "version": 1, "session_id": "s",
+        "base_fingerprint": "sha256:000000000000",
+        "edits": [{"edit_id": "a", "target": {"year": "2025", "question": "1", "blank": "1(1)"},
+                   "field": "answer", "old": "D", "new": "A"}],
+    }
+    eq("patch 正例", validate_patch(good_patch), [])
+    bad_muts = {
+        "未知顶层字段": lambda d: d.update(extra=1),
+        "field 不在白名单": lambda d: d["edits"][0].update(field="answerImage"),
+        "题号带路径": lambda d: d["edits"][0]["target"].update(question="../1"),
+        "空号带斜杠": lambda d: d["edits"][0]["target"].update(blank="a/b"),
+        "重复改同一字段": lambda d: d["edits"].append(dict(d["edits"][0], edit_id="b")),
+        "年份不是四位": lambda d: d["edits"][0]["target"].update(year="25"),
+        "带媒体": lambda d: d.update(media=[{"name": "x"}]),
+    }
+    for name, mut in bad_muts.items():
+        doc = copy.deepcopy(good_patch)
+        mut(doc)
+        if not validate_patch(doc):
+            failures.append(f"patch 反例未拦住：{name}")
 
     schema_dir = SCHEMA_DIR
     tmp = PROJECT_ROOT / "work" / "_selftest"

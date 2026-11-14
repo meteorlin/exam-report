@@ -19,6 +19,7 @@ from pathlib import Path
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import practice_io  # noqa: E402
 from common import PROJECT_ROOT, find_run_dir, formula_html as fh, log, read_json, write_json  # noqa: E402
 
 CSS = """
@@ -359,63 +360,8 @@ def read_paper(path: Path):
     return questions
 
 
-PLACEHOLDER = re.compile(r"[＿_]{2,}")
-TABLE_MARK = "表格｜"
-TABLE_HEAD = re.compile(r"(?:表：|下表[：:])([^。\n]*(?:｜[^。\n]*)+)")
-TABLE_SEQ = re.compile(r"(序号｜[^。\n]*；[^。\n]*)")
-
-
-def _rows_to_table(rows: list[str]) -> str:
-    head = [c.strip() for c in re.split(r"[｜|]", rows[0])]
-    body = [[c.strip() for c in re.split(r"[｜|]", r)] for r in rows[1:]]
-    for r in body:
-        while len(r) < len(head):
-            r.append("")
-    parts = ['<table class="tbl"><tr>'] + [f"<th>{c}</th>" for c in head] + ["</tr>"]
-    for r in body:
-        parts.append("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>")
-    parts.append("</table>")
-    return "".join(parts)
-
-
-def _split_rows(seg: str) -> list[str]:
-    rows, buf = [], ""
-    for ch in seg:
-        if ch == "；":
-            if buf.strip():
-                rows.append(buf.strip())
-            buf = ""
-            continue
-        buf += ch
-    if buf.strip():
-        rows.append(buf.strip())
-    return rows
-
-
-def render_inline_tables(html: str) -> str:
-    """把内联表格还原成真正的表格：支持「表格｜…」与「表：…」「下表：…」。"""
-    # 1) 旧标记
-    if TABLE_MARK in html:
-        pre, rest = html.split(TABLE_MARK, 1)
-        rest, _, after = rest.partition("\n")
-        rows = _split_rows(rest)
-        if rows and (("｜" in rows[0]) or ("|" in rows[0])):
-            return pre + _rows_to_table(rows) + (("\n" + after) if after else "")
-    # 2) 题库常用「表：…｜…；…」与「见下表：…｜…」
-    def repl(m):
-        rows = _split_rows(m.group(1))
-        if len(rows) < 1 or (("｜" not in rows[0]) and ("|" not in rows[0])):
-            return m.group(0)
-        return _rows_to_table(rows)
-
-    def repl_seq(m):
-        rows = _split_rows(m.group(1))
-        if len(rows) < 2 or (("｜" not in rows[0]) and ("|" not in rows[0])):
-            return m.group(0)
-        return _rows_to_table(rows)
-
-    html = TABLE_HEAD.sub(repl, html)
-    return TABLE_SEQ.sub(repl_seq, html)
+# 表格与占位符逻辑搬到了 rich_text.py，报告与两个管理页面共用同一份实现。
+from rich_text import PLACEHOLDER, render_inline_tables  # noqa: E402,F401
 
 
 def fill_blanks(text: str, answers: list[str]) -> str:
@@ -490,6 +436,7 @@ def read_practice(run_dir: Path, student: str) -> dict[str, dict]:
     out = {}
     if not path.exists():
         return out
+    override = practice_io.load_override(run_dir, student)
     root = etree.parse(str(path)).getroot()
     for it in root.findall("items/item"):
         p = it.find("practice")
@@ -502,7 +449,7 @@ def read_practice(run_dir: Path, student: str) -> dict[str, dict]:
             "figure": p.findtext("figure") if p is not None else "",
         }
         for b in split_blanks(it.get("blank") or ""):
-            out[b] = data
+            out[b] = practice_io.merge(data, override.get(b))
     return out
 
 

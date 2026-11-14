@@ -7,6 +7,8 @@
 
 命令：`build_report.py --run runs/<ts>`，再对每个学生执行 `render_report.py --run runs/<ts> --student <姓名> --out 05-report/<姓名>/report.html`。
 
+改过判分、错因或 `04-analysis/<姓名>/practice.json` 之后不用重跑识别：`python skill/scripts/rerender.py --run runs/<ts> [--student 李淼] [--lint]` 会把上面两步重跑一遍。变式以 `practice.json` 为准，它按空覆盖 `analysis.xml`，两份都不存在时行为与以前一致。
+
 图的显示尺寸：**所有图统一高度**（题干图 52mm、练习图 62mm），宽度由宽高比自动算出，每行居中、放不下自动换行（`flex-wrap`），超过版心按 `max-width:100%` 等比缩。这样同一页里每张图的上下高度一致，不会出现「一张占半页、一张只有邮票大」。唯一例外是宽高比 > 3.2 的超宽图（工艺流程图、时间轴），改为占满行宽、高度自动，否则在固定高度的盒子里会被上下留白。图片的 `width`/`height` 属性只用来提供宽高比，不做 dpi 换算——按行宽/高度排版与屏幕、打印分辨率无关。**`--out` 是相对运行目录拼的**：写成 `runs/<ts>/05-report/...` 会落到 `runs/<ts>/runs/<ts>/...`。
 产出：`05-report/report.xml`、每生一份 `05-report/<姓名>/report.html`。
 下游：06 冻结与 07 强校验；报告一改，冻结要重来。
@@ -76,6 +78,7 @@ python skill/scripts/render_report.py --run runs/<ts> --student <姓名> --out 0
 
 1. 卡片显示整块文本。一个块含多个空时按空号取行，取不到写「（空答）」。
 2. 「为什么错」用聚类层 cause。应优先用该空 `score.xml` 的 reason，聚类 cause 只作补充。
+2b. 错因必须自包含：不写「转录改为…」「改成…」「原来写…」「此前…」这类依赖修改过程的表述。报告是独立交付物，老师看不到补丁与改前改后。`report_lint.py` 会拦这类词。
 3. 重建报告后忘记重新冻结。`build_report.py` 会改写 `report.xml` 与 `report.html`，冻结必须重来。
 4. 只按「看到哪修哪」改报告。每次改完都要重跑 `report_lint.py` 与独立复读，否则同一类错误会在别处再出现。
 5. 表格只写「见下表」却不写表体，或表体用 `表：…｜…` 却没被渲染；练习题干写「如图」却没带图。

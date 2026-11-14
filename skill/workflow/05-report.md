@@ -3,6 +3,8 @@
 ## 单独运行
 
 前置：`scores.json`、每个要出报告学生的 `analysis.xml`、`paper.xml`、`02-scan` 的块与 pass1；不需要冻结记录。
+并发：`build_report.py` 生成共享的 `report.xml`，**只能串行一次**；`render_report.py` 按学生各跑一次，可以并行（每个学生只写自己的 `report.html`）。记一行 `log_parallel.py --stage 05 --units <学生数> --agents <数>`。
+
 命令：`build_report.py --run runs/<ts>`，再对每个学生执行 `render_report.py --run runs/<ts> --student <姓名> --out 05-report/<姓名>/report.html`。
 
 图的显示尺寸：**所有图统一高度**（题干图 52mm、练习图 62mm），宽度由宽高比自动算出，每行居中、放不下自动换行（`flex-wrap`），超过版心按 `max-width:100%` 等比缩。这样同一页里每张图的上下高度一致，不会出现「一张占半页、一张只有邮票大」。唯一例外是宽高比 > 3.2 的超宽图（工艺流程图、时间轴），改为占满行宽、高度自动，否则在固定高度的盒子里会被上下留白。图片的 `width`/`height` 属性只用来提供宽高比，不做 dpi 换算——按行宽/高度排版与屏幕、打印分辨率无关。**`--out` 是相对运行目录拼的**：写成 `runs/<ts>/05-report/...` 会落到 `runs/<ts>/runs/<ts>/...`。

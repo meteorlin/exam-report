@@ -186,6 +186,28 @@ def audit(run_dir: Path, upto: str = "6") -> list[dict]:
                             add("1", "配图换了来源", f"{ref} 来自 {src}",
                                 "图必须裁自 inputs.json 登记的卷面页，回 L1 重裁")
 
+    # 并发记录：02/04 的独立单元必须一次发满，没记就等于没核对
+    if "2" in limits or "4" in limits:
+        logp = run_dir / "00-run.log"
+        logtxt = logp.read_text(encoding="utf-8") if logp.is_file() else ""
+        need = []
+        if "2" in limits:
+            # 页数 × 两遍：每页 pass1/pass2 各一个空上下文 subagent
+            n_pages = len(list((run_dir / "02-scan").glob("*/read-p*.json")))
+            need.append(("02", "每生每页 × 两遍", max(n_pages * 2, 2)))
+        if "4" in limits:
+            n_stu = len(list((run_dir / "04-analysis").glob("*/analysis.xml")))
+            need.append(("04", "每生一份 analysis.xml", max(n_stu, 1)))
+        for st, how, units in need:
+            label = st.lstrip("0") or st  # 日志里写 stage=02，审计表的阶段列是 2
+            m = re.search(rf"\[并发\] (?:.*)stage={re.escape(st)}\b.*?agents=(\d+)", logtxt)
+            if not m:
+                add(label, "没有并发记录", f"00-run.log 里没有 stage={st} 的 [并发] 行",
+                    f"用 log_parallel.py 记一行（{how}，本轮应有 {units} 个单元）")
+            elif int(m.group(1)) < units:
+                add(label, "没一次发满", f"stage={st} 只发了 {m.group(1)} 个，独立单元 {units} 个",
+                    "把独立单元一次发满，别分批等；用完成通知，不 sleep 轮询")
+
     # 2 识别
     if "2" in limits:
         scan = run_dir / "02-scan"

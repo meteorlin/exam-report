@@ -221,6 +221,22 @@ def to_prompt_text(ans: dict, stems: dict | None = None) -> str:
     return "\n".join(lines)
 
 
+def _flatten_png(path: Path) -> None:
+    """带透明通道的 PNG 铺白底重存：答案图会被压成 JPEG 进报告，alpha 会被丢掉。"""
+    if path.suffix.lower() != ".png" or not path.is_file():
+        return
+    try:
+        from PIL import Image
+        im = Image.open(path)
+        if im.mode not in ("RGBA", "LA", "P"):
+            return
+        rgba = im.convert("RGBA")
+        bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        Image.alpha_composite(bg, rgba).convert("RGB").save(path, format="PNG")
+    except Exception:  # noqa: BLE001 压白失败就保留原图，不阻断入库
+        return
+
+
 def save_image(blob: bytes, dst: Path) -> Path:
     """把内嵌图片存盘；若是 WMF/EMF 元文件，顺手转成 PNG。
 
@@ -230,6 +246,7 @@ def save_image(blob: bytes, dst: Path) -> Path:
     """
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_bytes(blob)
+    _flatten_png(dst)
     if dst.suffix.lower() not in (".wmf", ".emf"):
         return dst
     png = dst.with_suffix(".png")

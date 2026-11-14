@@ -254,6 +254,28 @@ def main() -> int:
         else:
             add("图表审计清单", True, "试卷未引用图表")
 
+    # 6b2) 报告内嵌图不能整张发黑（透明底 PNG 转 JPEG 后 alpha 被丢，黑线条看不见）
+    black_imgs: list[str] = []
+    if html_paths:
+        import base64 as _b64
+        import io as _io
+        from PIL import Image as _Image
+        for hp in html_paths:
+            raw_html = hp.read_text(encoding="utf-8")
+            for m in re.finditer(r'<image id="(img-[0-9a-f]+)"[^>]*'
+                                 r'href="data:image/\w+;base64,([^"]+)"', raw_html):
+                try:
+                    im = _Image.open(_io.BytesIO(_b64.b64decode(m.group(2)))).convert("RGB")
+                except Exception:  # noqa: BLE001
+                    continue
+                im.thumbnail((120, 120))
+                pix = list(im.getdata())
+                n = len(pix)
+                dark = sum(1 for r, g, b in pix if r < 60 and g < 60 and b < 60)
+                if n and dark / n > 0.6:
+                    black_imgs.append(f"{hp.parent.name}:{m.group(1)}")
+        add("报告内嵌图没有整张发黑", not black_imgs, str(black_imgs[:6]))
+
     # 6c) 精裁块必须有 grid 或 quad/angle
     bad_geom = []
     scan_dir = run_dir / "02-scan"

@@ -519,7 +519,14 @@ def data_uri(path: Path) -> tuple[str, int, int]:
     try:
         from PIL import Image
         import io
-        im = Image.open(path).convert("RGB")
+        im = Image.open(path)
+        # 透明底（RGBA/LA/P）先铺白再转 RGB：直接 convert 会丢掉 alpha，
+        # 透明区变黑，黑线条的答案图整张看不见。
+        if im.mode in ("RGBA", "LA", "P"):
+            _rgba = im.convert("RGBA")
+            _bg = Image.new("RGBA", _rgba.size, (255, 255, 255, 255))
+            im = Image.alpha_composite(_bg, _rgba)
+        im = im.convert("RGB")
         w, h = im.size
         if im.width > 1400:
             im = im.resize((1400, int(im.height * 1400 / im.width)), Image.LANCZOS)

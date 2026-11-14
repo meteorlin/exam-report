@@ -69,6 +69,21 @@ def check(path: Path) -> list[str]:
             if key not in body:
                 errs.append(f"{tag}: 缺「{key}」")
 
+    # 练习题内联表格：预填跨单元格、预填内含表格分隔符、行内列数不一致
+    for ti, tb in enumerate(doc.iter("table")):
+        rows = [tr for tr in tb.iter("tr")]
+        for ri, tr in enumerate(rows):
+            for cell in tr.xpath("./td|./th"):
+                txt = "".join(cell.itertext())
+                if txt.count("〔") != txt.count("〕"):
+                    errs.append(f"表{ti} 第{ri}行: 预填括号不闭合 {txt[:24]!r}")
+                for m in re.finditer(r"〔参考答案：([^〕]*)〕", txt):
+                    if "｜" in m.group(1) or "；" in m.group(1):
+                        errs.append(f"表{ti} 第{ri}行: 预填内含表格分隔符 {m.group(1)[:24]!r}")
+        for span in tb.xpath(".//span[contains(@class,'prefill')]"):
+            if span.xpath(".//td|.//th"):
+                errs.append(f"表{ti}: 预填 span 跨单元格")
+
     # 表格列数一致
     for ti, tb in enumerate(doc.iter("table")):
         rows = [tr for tr in tb.iter("tr")]

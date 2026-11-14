@@ -42,6 +42,13 @@ python skill/scripts/bank_check.py --bank 题库 --source-dir <真题目录> --y
 ank_figures.py 默认不收 VML/OLE 图（公式对象多是 VML，收进来会把公式碎片当配图）；
 确实有真题图只以 VML 存在时加 --include-vml，再人工核一遍。
 
+## 并发
+
+四册（2022–2025）互相独立，**按年并行**：每册只写自己目录下的 `paper.xml`/`figures.json`/`source.json`，
+不许碰别的册，也不许改 `01-paper/`。发满后记一行：
+`python skill/scripts/log_parallel.py --run <run> --stage 01b --units 4 --agents 4 --note "按年"`。
+合并后只跑一次 `bank_check.py`。
+
 ## 硬规矩
 
 1. 每个空都有答案；没有就是读错了。禁止「待补」「以图片给出」「答案缺失」。
@@ -49,6 +56,7 @@ python skill/scripts/bank_check.py --bank 题库 --source-dir <真题目录> --y
 3. 终检：让模型按题把卷子重做一遍，逐空核对；结论写 `source.json` 的 `self_check`
    （`checked_blanks` 必须等于空白数）。
 4. 每张图都要有 caption（`figures.json`）；答案图的内容说明写 `source.json` 的 `answer_images`。
+   4d. **答案图必须是不透明的白底图**：报告会把图压成 JPEG 内嵌，带透明通道的 PNG 透明区会变黑，黑线条的答案图整张看不见。`extract_paper_text.py` 落盘时已自动压白底；手工补图也要先压白底，再放进 `figures/answers/`。
 4b. **答案是图的空必须挂 `answerImage`，不能只写文字转写**：答案区里是「⟦图:doc-NNN.png⟧」的位置
    （轨道表示式、结构简式、装置图、曲线、晶胞投影），把那张图复制到 `<年份>/figures/answers/`，
    在该空写 `<answerImage>figures/answers/<文件名></answerImage>`，`<answer>` 只留一句概括

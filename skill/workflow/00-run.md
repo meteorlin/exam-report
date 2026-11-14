@@ -56,6 +56,25 @@ python skill/scripts/extract_paper.py --source <试卷源> --out runs/<ts>/01-pa
 
 6. 打开 `01-paper/inputs.json`，核对页数、学生数、每张图的宽高与哈希；答案 PDF 页数记在 `conversions`。
 
+## 并发：哪里必须并行，哪里只能串行
+
+阶段之间有硬依赖，阶段内部的独立单元必须一次发满，不要一个一个来、更不要 `sleep` 轮询等结果（用完成通知）。
+
+| 阶段 | 独立单元 | 要求 |
+| --- | --- | --- |
+| 01b 题库 | 每年一册 | 四册并行，每册只写自己目录下的 `paper.xml`/`figures.json`/`source.json` |
+| 02 识别 | 每生每页 × 两遍 | 一次发满（2 名学生 × 2 页 × 2 遍 = 8 个空上下文 subagent），两遍之间互不可见 |
+| 04 归因 | 每生一份 | 按学生并行，每个 subagent 只写自己那份 `04-analysis/<姓名>/analysis.xml` |
+| 05 渲染 | 每生一份 HTML | `build_report.py` 生成共享 `report.xml` 必须串行一次；`render_report.py` 按学生并行 |
+
+只能串行的：03 判分（要等全部读数）、`build_report.py`（要等全部 `analysis.xml`）、06 冻结（要等全部产物）。
+
+并行时的三条硬规矩：
+
+1. **只写自己那份产物**。子代理不许改 `01-paper/paper.xml`、`05-report/report.xml`、`06-review/`、`freeze.json`。
+2. **合并后只跑一次闸门**（`verify_pack.py` + `freeze_check.py`），不是每个子代理各跑一遍。
+3. **每次并行都记一行**：`python skill/scripts/log_parallel.py --run <run> --stage 02 --units 4 --agents 8 --note "每生每页 pass1/pass2"`。这一行是核对"是否一次发满"的唯一依据，`watchdog.py --audit` 会检查 02 与 04 有没有记。
+
 ## 产出
 
 1. `00-run.log`：阶段起止、输入统计、脚本日志。

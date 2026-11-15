@@ -12,6 +12,7 @@ import base64
 import hashlib
 import json
 import shutil
+import tempfile
 import subprocess
 import sys
 from pathlib import Path
@@ -55,10 +56,7 @@ def main() -> int:
     ap.add_argument("--bank", default="")
     args = ap.parse_args()
     src = Path(args.bank).resolve() if args.bank else latest_bank()
-    work = PROJECT_ROOT / "_selftest_edit"
-    if work.exists():
-        shutil.rmtree(work)
-    work.mkdir(parents=True)
+    work = Path(tempfile.mkdtemp(prefix="dsh-selftest-edit-"))
 
     try:
         bank = work / "bank"

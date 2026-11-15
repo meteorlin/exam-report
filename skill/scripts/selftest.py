@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import argparse
 import copy
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from lxml import etree
@@ -87,8 +89,8 @@ def main() -> int:
             failures.append(f"patch 反例未拦住：{name}")
 
     schema_dir = SCHEMA_DIR
-    tmp = PROJECT_ROOT / "work" / "_selftest"
-    tmp.mkdir(parents=True, exist_ok=True)
+    # 放系统临时目录，跑完就删；不再往 work/ 里留 _selftest
+    tmp = Path(tempfile.mkdtemp(prefix="dsh-selftest-"))
     for name, doc in CASES.items():
         p = tmp / f"{name}.xml"
         p.write_text(doc, encoding="utf-8")
@@ -116,6 +118,7 @@ def main() -> int:
                 failures.extend(errs[:3])
         print(f"校验本轮 XML {len(xmls)} 个")
 
+    shutil.rmtree(tmp, ignore_errors=True)
     if failures:
         print("\n".join("[自测失败] " + f for f in failures), file=sys.stderr)
         return 2

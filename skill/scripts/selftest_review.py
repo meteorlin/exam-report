@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import tempfile
 import subprocess
 import sys
 from pathlib import Path
@@ -79,10 +80,7 @@ def main() -> int:
     ap.add_argument("--run", default="")
     args = ap.parse_args()
     src = Path(args.run).resolve() if args.run else latest_run()
-    work = PROJECT_ROOT / "_selftest_review"
-    if work.exists():
-        shutil.rmtree(work)
-    work.mkdir(parents=True)
+    work = Path(tempfile.mkdtemp(prefix="dsh-selftest-review-"))
     try:
         run_dir = work / "run"
         for d in ("01-paper", "02-scan", "03-score", "04-analysis", "05-report"):

@@ -101,7 +101,12 @@ def run_detect(image: Path, out_dir: Path, threads: int) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     regions = out_dir / "regions.json"
     overlay = out_dir / "layout-raw.png"
-    cmd = [st["venv_python"], str(SKILL_DIR / "scripts" / "page_layout_engine.py"),
+    # 引擎与自己在同一目录（部署目录/other_scripts/ 或 skill/scripts/）；
+    # 老布局下才回退到 SKILL_DIR/scripts。
+    engine = Path(__file__).resolve().parent / "page_layout_engine.py"
+    if not engine.is_file():
+        engine = SKILL_DIR / "scripts" / "page_layout_engine.py"
+    cmd = [st["venv_python"], str(engine),
            "--model", st["model"], "--image", str(image), "--out", str(regions),
            "--overlay-dir", str(out_dir), "--threads", str(threads)]
     t0 = time.perf_counter()

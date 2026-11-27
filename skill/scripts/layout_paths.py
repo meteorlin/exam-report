@@ -8,6 +8,9 @@ venv 解释器与 ONNX 权重，不再依赖外部 work 目录。
   EXAM_LAYOUT_HOME   部署根目录（默认 <项目根>/.exam-layout/mineru）
   EXAM_LAYOUT_MODEL  Layout 模型 inference.onnx 的绝对路径
 
+未设环境变量时的查找顺序：脚本所在部署目录的 mineru/（把脚本放进部署目录时）
+> <项目根>/.exam-layout/mineru > <项目根>/.chem-layout/mineru。
+
 只依赖标准库，供 `layout_setup.py` 在主环境（可能没有 numpy）里调用。
 """
 from __future__ import annotations
@@ -32,12 +35,18 @@ DEFAULT_HOME = project_root() / ".exam-layout" / "mineru"
 # 旧版本/其他项目把引擎放在 .chem-layout 下；默认目录不存在时沿用已有的那份，
 # 免得每次新会话都以为没部署、又去下 204MB 权重。
 LEGACY_HOME = project_root() / ".chem-layout" / "mineru"
+# 脚本就装在部署目录里时（例如 <部署目录>/other_scripts/）优先用这一份：
+# 整个部署目录可以整体搬到任意位置，不再依赖项目根标记。
+LOCAL_HOME = SKILL_DIR / "mineru"
 MODEL_REL = Path("models") / "MinerU-4_models_onnx" / "Layout" / "PP-DocLayoutV2"
 MODEL_FILE = "inference.onnx"
 MODEL_MIN_BYTES = 150 * 1024 * 1024  # 完整模型约 204MB；明显偏小视为没下完
 
 
 def default_home() -> Path:
+    # 优先级：脚本所在部署目录 > 项目根 .exam-layout > 项目根 .chem-layout
+    if LOCAL_HOME.is_dir():
+        return LOCAL_HOME
     if DEFAULT_HOME.is_dir():
         return DEFAULT_HOME
     if LEGACY_HOME.is_dir():

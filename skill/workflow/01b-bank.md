@@ -17,7 +17,7 @@ python skill/scripts/bank_figures.py --bank 题库 --source-dir <真题目录>  
 python skill/scripts/bank_captions.py --bank 题库 --list work/caption-todo.txt
 python skill/scripts/bank_captions.py --bank 题库 --apply captions.json   # 模型写好的 caption
 
-# 4) 闸门；只交了一部分年份就用 --years 限定，别让覆盖检查误报
+# 4) 闸门；只交了一部分年份就用 --years 限定，避免覆盖检查误报
 python skill/scripts/bank_check.py --bank 题库 --source-dir <真题目录> --years 2025
 ```
 
@@ -27,7 +27,7 @@ python skill/scripts/bank_check.py --bank 题库 --source-dir <真题目录> --y
 
 - DOCX 里的公式/专业符号常以 OLE 对象给出，文本层里是空的；但表格结构、选项顺序是对的。
 - PDF 文字层里式子就是文本，但**双栏/A3 拼版会打乱表格行序与选项顺序**，且电荷、上下标常被拆行。
-- 经验：单栏 PDF 用 `pdf` 更省事；双栏或 A3 拼版用 `docx`，表格由 DOCX 补（行首 `表格｜`）。
+- 经验：单栏 PDF 用 `pdf` 更合适；双栏或 A3 拼版用 `docx`，表格由 DOCX 补（行首 `表格｜`）。
 
 ## 图属于哪一问
 
@@ -45,9 +45,9 @@ python skill/scripts/bank_check.py --bank 题库 --source-dir <真题目录> --y
 ## 并发
 
 四册（2022–2025）互相独立，**按年并行**：每册只写自己目录下的 `paper.xml`/`figures.json`/`source.json`，
-不许碰别的册，也不许改 `01-paper/`。发满后记一行：
+不得碰别的册，也不得改 `01-paper/`。发满后记一行：
 `python skill/scripts/log_parallel.py --run <run> --stage 01b --units 4 --agents 4 --note "按年"`。
-合并后只跑一次 `bank_check.py`。
+合并后只执行一次 `bank_check.py`。
 
 ## 硬规矩
 
@@ -66,7 +66,7 @@ python skill/scripts/bank_check.py --bank 题库 --source-dir <真题目录> --y
    图是下游配题时行内引用的唯一来源：题库丢了这张图，变式只能用 caption 顶，学生就看不到图。
 4c. **每张图要记 `order`（出现顺序）**：`figures.json` 里每张图必须有 `order`。卷面来源（有 `page` 与真实 `bbox`）按 `(page, y, x)` 排，`order_basis: page_bbox`；DOCX 来源（`bbox` 是 `[0,0,w,h]`、没有版面坐标）只能按 `(题号, 小问号或 0, 文档内先后)` 重建，`order_basis: question_sub`。`sub@figure` 里挂多张图时，必须按 `order` 从小到大用 `;` 拼，`bank_check.py` 会核对。下游配题、报告排版都按这个顺序，不靠模型判断「哪张先」。
 5. 题库必须覆盖真题源的每一年；**只交部分年份时用 `--years` 限定**，覆盖检查就不会误报。
-6. 不许按常识改原卷数据（Ksp、数值、条件）；不确定标 `ambiguous` 写进 `source.json`。
+6. 不得按常识改原卷数据（Ksp、数值、条件）；不确定标 `ambiguous` 写进 `source.json`。
 7. 新考点编号只增不改，写进 `source.json` 的 `topics_added`，交人补录进考点枚举表。
 8. 题库没有表格元素，题干里的表格用 `表：列1｜列2｜列3；行1｜…｜…；行2｜…｜…` 内联进 `<sub>`/`<stem>`（列用全角 `｜`，行用 `；`，整段以 `。` 结束）；
    `bank_check.py` 见到内联表格就不再按「缺图」拦。

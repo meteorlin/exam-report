@@ -41,7 +41,7 @@ python skill/scripts/ocr_setup.py --install   # OCR，02 必需
    访问 pypi.org 查新版本，该域名不通时每次调用会空等数分钟，表现为「装完了但进程不退」。
 4. 下 Layout 权重（约 204MB），在 modelscope 与 hf-mirror 之间按实测带宽选源，支持断点续传。
 
-脚本没有“装完整 mineru”的开关：版面检测只做区域定位，不跑 OCR、表格结构与公式 LaTeX，
+脚本没有“装完整 mineru”的开关：版面检测只做区域定位，不执行 OCR、表格结构与公式 LaTeX，
 完整依赖树除了拖慢部署没有用处。真要用这些能力时按文末排错第 2 条手工安装。
 
 已有本地 MinerU 工作目录时离线部署（复制 venv 与权重，不联网）：
@@ -57,7 +57,7 @@ venv 只能在同机、同基础 Python 上复制；换机时只带权重，venv
 
 ## 必须：OCR
 
-OCR 是 02 的必需步骤，不装不能跑答题卡识别；它给题号/小问号锚点、子空候选与候选文本，模型只读文本。MinerU 4.2 自带 PP-OCRv6 ONNX 的 det/rec，纯 CPU，实测 16 线程单页 1.3 到 1.7 秒，权重合计约 23MB。
+OCR 是 02 的必需步骤，不装无法执行答题卡识别；它给题号/小问号锚点、子空候选与候选文本，模型只读文本。MinerU 4.2 自带 PP-OCRv6 ONNX 的 det/rec，纯 CPU，实测 16 线程单页 1.3 到 1.7 秒，权重合计约 23MB。
 
 只补 OCR 运行时要用的五个小包，不装完整 `mineru`：
 
@@ -94,7 +94,7 @@ https://hf-mirror.com/opendatalab/MinerU-4_models_onnx/resolve/main/OCR/paddleoc
 export MINERU_HOME=<项目根>/.exam-layout/mineru/.mineru
 ```
 
-OCR 不可用时 02 直接失败，先按本节安装，不要退回纯清单；不要为了 OCR 去 `pip install mineru[full]`，完整依赖树会拉 gradio、llama-cpp 与 jieba 源码包，网络差时就是几十分钟空转。
+OCR 不可用时 02 直接失败，先按本节安装，不得退回纯清单；不得为了 OCR 去 `pip install mineru[full]`，完整依赖树会拉 gradio、llama-cpp 与 jieba 源码包，网络不佳时将持续空转较长时间。
 
 ## 只检查、不部署
 
@@ -125,7 +125,7 @@ venv 里的包缺了先补装，不整目录重建；只有解释器本身坏了
 
 1. pip 长时间无进度、或装完不退出：先确认 `PIP_DISABLE_PIP_VERSION_CHECK=1` 生效，
    再考虑设 `EXAM_PIP_INDEX` 换镜像。脚本已默认设这个变量。
-2. `ocr_setup.py --check` 退出码 3：按「必须：OCR」补五个小包与两份 ONNX；不要装完整 `mineru`，完整依赖树含 gradio、llama-cpp 与需要现场构建的 jieba，网络差时就是几十分钟空转。
+2. `ocr_setup.py --check` 退出码 3：按「必须：OCR」补五个小包与两份 ONNX；不得装完整 `mineru`，完整依赖树含 gradio、llama-cpp 与需要现场构建的 jieba，网络不佳时将持续空转较长时间。
 3. 模型下载被拦：`--seed` 指向已有的 `mineru_home`，或手动把
    `Layout/PP-DocLayoutV2/{inference.onnx,inference.yml}` 放到部署目录
    （`hf-mirror.com/<repo>/resolve/main/Layout/...` 与 modelscope 直链都可用）。

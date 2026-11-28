@@ -18,8 +18,8 @@ from pathlib import Path
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (DATA_DIR, PROJECT_ROOT, SCHEMA_DIR, find_run_dir, now_iso, read_json,
-                    sha256_file, write_json)  # noqa: E402
+from common import (DATA_DIR, PROJECT_ROOT, SCHEMA_DIR, find_run_dir, load_topic_table,  # noqa: E402
+                    now_iso, read_json, resolve_topics, sha256_file, write_json)
 from validate_xml import validate_one  # noqa: E402
 from crop import ink_bands  # noqa: E402
 from PIL import Image  # noqa: E402
@@ -46,6 +46,8 @@ def main() -> int:
     ap.add_argument("--run")
     ap.add_argument("--bank", default="",
                     help="用户提供的题库目录（也可用 EXAM_BANK 指定）；配题带图与来源检查用，不给就跳过")
+    ap.add_argument("--topics", default="",
+                    help="考点枚举表 CSV（也可用 EXAM_TOPICS 指定）；用于核对聚类是否落在同一知识板块")
     args = ap.parse_args()
 
     run_dir = find_run_dir(args.run)
@@ -513,20 +515,11 @@ def main() -> int:
     add("P0 聚类名是知识板块＋短板", not bad_cluster, str(bad_cluster[:6]))
 
     # P0 同一聚类必须落在同一个知识板块（考点枚举表的「上级考点」）
+    # 表是用户资产、放哪都行：--topics > EXAM_TOPICS > run 内 00-topics.json 登记 > 项目根唯一 CSV。
+    # 没给表时无法核对，按「跳过」报，不阻断（此时 topic 写的是知识板块名或编号）。
     block_bad = []
-    parents: dict[str, str] = {}
-    try:
-        import csv as _csv
-        cand = next((c for c in sorted(PROJECT_ROOT.glob("*.csv"))
-                     if c.is_file() and "编号" in c.read_text(encoding="utf-8-sig", errors="ignore")[:200]),
-                    None)
-        if cand:
-            with open(cand, encoding="utf-8-sig", newline="") as f:
-                for row in _csv.DictReader(f):
-                    if row.get("编号"):
-                        parents[row["编号"].strip()] = (row.get("上级考点") or "").strip()
-    except Exception:  # noqa: BLE001
-        parents = {}
+    topics_path = resolve_topics(getattr(args, "topics", "") or None, run_dir)
+    parents: dict[str, str] = {k: v["parent"] for k, v in load_topic_table(topics_path).items()}
     if parents:
         for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
             try:
@@ -539,6 +532,9 @@ def main() -> int:
                 if len(blocks) > 1:
                     block_bad.append(f"{ap.parent.name}:{c.get('id')}:{'/'.join(sorted(blocks))}")
         add("P0 同一聚类落在同一知识板块", not block_bad, str(block_bad[:6]))
+    else:
+        add("P0 同一聚类落在同一知识板块", False,
+            "未提供考点枚举表，本项跳过（用 --topics 或 EXAM_TOPICS 指定后可核对）", False)
 
     # P0 变式与目标题型一致（大题配大题、选择题配选择题；四选一的小问按字母答案豁免）
     type_bad = []

@@ -2,7 +2,7 @@
 
 ## 单独运行
 
-前置：`06-review/freeze.json` 为 frozen，`packet.md` 已生成；不需要重跑前面任何环节。
+前置：`06-review/freeze.json` 为 frozen，`packet.md` 已生成；不需要重新执行前面任何环节。
 命令：起一个语义 watchdog subagent，再起两个空上下文校验 subagent。`watchdog.py` 只是文件级心跳，不是语义 watchdog，不能替代它。
 产出：`06-review/review-1.md`、`review-2.md`。
 下游：交付结论；有阻断项就回到对应环节改，再重新冻结与自检。
@@ -14,7 +14,7 @@
 1. 语义 watchdog 在任务开始时就已经起了（见 [00-watchdog](00-watchdog.md)），这里不重复起；先把它的最后一轮偏差清零，否则强校验没有意义。
 2. 启动第一个空上下文 subagent，只给 `../prompts/09-review.md` 与 `06-review/packet.md`，让它只读文件、不看主链路推理。
 3. 第一个通过后，启动第二个空上下文 subagent 复核是否偶然。
-4. 两个都通过才算完成；任一有阻断项，按反馈改，重新冻结、重跑 `verify_pack.py` 与 `watchdog.py --audit --stage 6`，再起下一轮。
+4. 两个都通过才算完成；任一有阻断项，按反馈改，重新冻结、重新执行 `verify_pack.py` 与 `watchdog.py --audit --stage 6`，再起下一轮。
 5. 最多两轮。第二轮仍不通过就停下，向用户报告阻断项与处置，不再自动开第三轮。
 
 ## 阻断项

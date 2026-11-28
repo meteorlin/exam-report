@@ -4,6 +4,7 @@
 
 前置：`01-paper/paper.xml` 与至少一个区段转录 `transcribe-section-*.xml`；`verify` 里有未决块时先裁决再判分。
 命令：`score.py --run runs/<ts> --report`。只放一个学生的 `score.xml` 时，汇总只统计该生。
+考点名来自考点枚举表：`--topics <csv>`、`EXAM_TOPICS`、run 内 `00-topics.json` 登记，或项目根唯一的考点表 CSV；都没有时只显示编号，不报错。
 产出：`03-score/<姓名>/score.xml`、`scores.json`。
 下游：04 归因与 05 报告都以 `scores.json` 为准。
 
@@ -37,9 +38,9 @@ python skill/scripts/score.py --run runs/<ts> --report
 python skill/scripts/recheck_blocks.py --run runs/<ts>
 ```
 
-只看错题块，不看整页，也不看参考答案。整页叠框与 `pack_verify` 只能查出裁到邻行、漏空、串行，查不出「字读错」「划掉的笔迹被当成作答」「两个选项并成一项」，这一步是唯一的兜底。
+只看错题块，不看整页，也不看参考答案。整页叠框与 `pack_verify` 只能查出裁到邻行、漏空、串行，查不出「字读错」「划掉的笔迹被当成作答」「两个选项并成一项」，本环节是唯一的拦截点。
 
-发现不一致，回 `work/read-<学生>-p<页>.json` 改文本，重跑 `read_store.py` 与判分；改过判分的，`04-analysis` 的归因与聚类要跟着重算。
+发现不一致，回 `work/read-<学生>-p<页>.json` 改文本，重新执行 `read_store.py` 与判分；改过判分的，`04-analysis` 的归因与聚类要跟着重算。
 
 ## 检查
 
@@ -53,7 +54,7 @@ python skill/scripts/recheck_blocks.py --run runs/<ts>
 ## 闸门
 
 1. `score.py` 的报告零错误。
-2. 跑过 `recheck_blocks.py`，错题块复读没有未决差异。
+2. 执行过 `recheck_blocks.py`，错题块复读没有未决差异。
 3. 逐题得分与总分可加，且与报告一致。
 4. 判分与理由一致：写「不能得分」就不记半分；给半分要指出对在哪、错在哪。
 
@@ -61,4 +62,4 @@ python skill/scripts/recheck_blocks.py --run runs/<ts>
 
 1. 同一错误两人判法不同。先定尺度再判，例如缺一个关键步骤统一扣一半，并在 `notes` 说明。
 2. 把部分分写成整分。半分只用于确实只对了一部分的空，理由要写清缺哪一步。
-3. 只看字符串。标点、全半角、上下标差异交给看图判断，不要用一条条规则穷举。
+3. 只看字符串。标点、全半角、上下标差异交给看图判断，不得用一条条规则穷举。

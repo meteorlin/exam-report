@@ -676,8 +676,21 @@ def main() -> int:
     args = ap.parse_args()
 
     run_dir = find_run_dir(args.run)
-    all_students = sorted(p.name for p in (run_dir / "04-analysis").iterdir()
-                          if p.is_dir() and (p / "analysis.xml").is_file())
+    if not (run_dir / "03-score" / "scores.json").is_file():
+        print(f"[失败] 还没有判分汇总：先跑 score.py --run {run_dir}"
+              f"（审阅页要有得分才能按失分筛）", file=sys.stderr)
+        return 2
+    # 学生名单：默认看归因目录；归因还没做时（出报告前的批次审阅）看识别目录
+    all_students = []
+    ana_root = run_dir / "04-analysis"
+    if ana_root.is_dir():
+        all_students = sorted(p.name for p in ana_root.iterdir()
+                              if p.is_dir() and (p / "analysis.xml").is_file())
+    if not all_students:
+        scan_root = run_dir / "02-scan"
+        if scan_root.is_dir():
+            all_students = sorted(p.name for p in scan_root.iterdir()
+                                  if p.is_dir() and any(p.glob("read-p*.json")))
     if not all_students:
         print(f"[失败] 没有学生：{run_dir}", file=sys.stderr)
         return 2

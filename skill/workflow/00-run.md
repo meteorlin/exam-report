@@ -36,7 +36,7 @@ python skill/scripts/ingest.py --run runs/<ts> \
 
 ## 做什么
 
-0. 先起 watchdog（见 [00-watchdog](00-watchdog.md)）：一个空上下文的语义审计 subagent，之后每过一关让它审一次；机器那半用 `watchdog.py --run <run> --audit`。不要等建完运行目录才起，它要能核对登记这一步本身。
+0. 先起 watchdog（见 [00-watchdog](00-watchdog.md)）：一个空上下文的语义审计 subagent，之后每过一关让它审一次；机器那半用 `watchdog.py --run <run> --audit`。不得等建完运行目录才起，它要能核对登记这一步本身。
 1. 确认版面引擎就绪：`python skill/scripts/layout_setup.py --check` 退出码 0；未部署按 `00-setup.md` 先部署，不跳过。
 1. 确认用户给出的试卷源、答案源、答题卡目录可读；没给路径时，按默认数据目录发现唯一候选。
 2. 同一份试卷只选一种源，按优先级：DOCX/DOC > 可解析 PDF > 扫描 PDF/图片。其他格式不混入、不重复登记。
@@ -45,7 +45,8 @@ python skill/scripts/ingest.py --run runs/<ts> \
 
 ```
 python skill/scripts/ingest.py --run runs/<ts> \
-  --paper-source <源> --answers-source <答案> --scan-source <答题卡目录>
+  --paper-source <源> --answers-source <答案> --scan-source <答题卡目录> \
+  [--topics <考点枚举表.csv>]
 ```
 
 5. 需要单独解析文字/内嵌图时：
@@ -58,7 +59,7 @@ python skill/scripts/extract_paper.py --source <试卷源> --out runs/<ts>/01-pa
 
 ## 并发：哪里必须并行，哪里只能串行
 
-阶段之间有硬依赖，阶段内部的独立单元必须一次发满，不要一个一个来、更不要 `sleep` 轮询等结果（用完成通知）。
+阶段之间有硬依赖，阶段内部的独立单元必须一次发满，不得一个一个来、更不得 `sleep` 轮询等结果（用完成通知）。
 
 | 阶段 | 独立单元 | 要求 |
 | --- | --- | --- |
@@ -71,8 +72,8 @@ python skill/scripts/extract_paper.py --source <试卷源> --out runs/<ts>/01-pa
 
 并行时的三条硬规矩：
 
-1. **只写自己那份产物**。子代理不许改 `01-paper/paper.xml`、`05-report/report.xml`、`06-review/`、`freeze.json`。
-2. **合并后只跑一次闸门**（`verify_pack.py` + `freeze_check.py`），不是每个子代理各跑一遍。
+1. **只写自己那份产物**。子代理不得改 `01-paper/paper.xml`、`05-report/report.xml`、`06-review/`、`freeze.json`。
+2. **合并后只执行一次闸门**（`verify_pack.py` + `freeze_check.py`），不是每个子代理各执行一次。
 3. **每次并行都记一行**：`python skill/scripts/log_parallel.py --run <run> --stage 02 --units 4 --agents 8 --note "每生每页 pass1/pass2"`。这一行是核对"是否一次发满"的唯一依据，`watchdog.py --audit` 会检查 02 与 04 有没有记。
 
 ## 产出

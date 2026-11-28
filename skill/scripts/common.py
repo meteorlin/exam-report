@@ -290,6 +290,77 @@ def require(cond: bool, msg: str) -> None:
         raise SystemExit(f"[检查失败] {msg}")
 
 
+# ---------------------------------------------------------------- 考点枚举表
+# 用户给的表放哪都行：显式参数 > EXAM_TOPICS > run 内 00-topics.json 登记 > 项目根唯一 CSV。
+# 都不给时 topic 就写知识板块/编号，页面只显示编号，verify_pack 会把「同一聚类同一板块」标为跳过。
+def looks_like_topics(path: Path) -> bool:
+    """带「编号」列、且带「名称」或「上级考点」列的 CSV 才当考点枚举表。"""
+    try:
+        head = Path(path).read_text(encoding="utf-8-sig", errors="ignore")[:300]
+    except Exception:  # noqa: BLE001
+        return False
+    return "编号" in head and ("名称" in head or "上级考点" in head)
+
+
+def resolve_topics(explicit: str | Path | None = None,
+                   run_dir: Path | None = None,
+                   extra_dirs: tuple[Path, ...] = ()) -> Path | None:
+    """按顺序找考点枚举表，找不到返回 None（不是错误）。"""
+    cands: list[Path] = []
+    if explicit:
+        cands.append(Path(explicit))
+    env = os.environ.get("EXAM_TOPICS")
+    if env:
+        cands.append(Path(env))
+    if run_dir:
+        reg = Path(run_dir) / "00-topics.json"
+        if reg.is_file():
+            try:
+                data = json.loads(reg.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                data = {}
+            rel = str((data or {}).get("path") or "").strip()
+            if rel:
+                p = Path(rel)
+                cands.append(p if p.is_absolute() else PROJECT_ROOT / p)
+                cands.append(Path(run_dir) / rel)
+        cands.append(Path(run_dir) / "考点枚举表.csv")
+        cands.append(Path(run_dir) / "01-paper" / "考点枚举表.csv")
+    for d in extra_dirs:
+        cands.append(Path(d) / "考点枚举表.csv")
+        cands.append(Path(d) / "topics.csv")
+    for c in cands:
+        if c.is_file() and looks_like_topics(c):
+            return c.resolve()
+    # 项目根：有同名文件就用；否则只在「唯一一个像考点表的 CSV」时猜，避免误用别的表
+    named = PROJECT_ROOT / "考点枚举表.csv"
+    if named.is_file():
+        return named.resolve()
+    root_csv = [c for c in sorted(PROJECT_ROOT.glob("*.csv"))
+                if c.is_file() and looks_like_topics(c)]
+    if len(root_csv) == 1:
+        return root_csv[0].resolve()
+    return None
+
+
+def load_topic_table(path: str | Path | None) -> dict[str, dict]:
+    """读考点枚举表：编号 → {name, parent}。path 为 None 或读失败返回空表。"""
+    if not path:
+        return {}
+    import csv
+    out: dict[str, dict] = {}
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                key = (row.get("编号") or "").strip()
+                if key:
+                    out[key] = {"name": (row.get("名称") or "").strip(),
+                                "parent": (row.get("上级考点") or "").strip()}
+    except Exception:  # noqa: BLE001
+        return {}
+    return out
+
+
 if __name__ == "__main__":
     print(json.dumps({
         "skill_dir": str(SKILL_DIR),

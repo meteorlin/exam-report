@@ -20,7 +20,7 @@
 
 ## 三步分工
 
-| 步 | 谁做 | 输入 | 产出 | 不许做 |
+| 步 | 谁做 | 输入 | 产出 | 不得做 |
 | --- | --- | --- | --- | --- |
 | 一 版面、OCR、子空候选与题块 | 脚本 | 页图、`paper.xml` | `regions.json`、`ocr.json`、`subblanks`、`checklist-p<页>.json`、`blocks/q<题号>.png` | 不调模型，不改图，不写跨页固定坐标 |
 | 二 读数 | 模型，两遍独立 | 题块裁图、空号清单 | `work/read-<学生>-p<页>.json`、`-pass2.json` | 不写坐标，不跨题，不按答案补 |
@@ -60,7 +60,7 @@ python skill/scripts/page_blocks.py --run runs/<ts> --student <学生> --page <�
    - Layout 的 `image`/`table`/`chart` 区域归到所在题块，记 `graphic_regions`；落在题块外的记 `graphics_outside_blocks`。
    - 机器判据是 `crosscheck.ok`；三个列表都为空才为 true。
 
-子空候选只解决“有哪些子空、大概在哪一行”，不写进跨页固定坐标，也不拿来裁图；长作答仍由题块整块读，越界由模型标 `ambiguous`。Layout 只做题块与图表交叉，不用来找子空。题块漏检不会静默：清单里对应空号在读数里缺失，第三步的对账会失败。
+子空候选只解决「有哪些子空、大致位于哪一行」，不写进跨页固定坐标，也不拿来裁图；长作答仍由题块整块读，越界由模型标 `ambiguous`。Layout 只做题块与图表交叉，不用来找子空。题块漏检不会静默：清单里对应空号在读数里缺失，第三步的对账会失败。
 
 ## 第二步 逐块读数
 
@@ -77,10 +77,10 @@ python skill/scripts/page_blocks.py --run runs/<ts> --student <学生> --page <�
 
 1. 清单里的每个空号恰好出现一次，不省略、不重复、不新增。
 2. 只允许 `id`、`text`、`empty`、`flags`；出现 `bbox`、`grid`、`span`、`bands` 等坐标字段直接判失败。
-3. 空答写 `"empty": true`，不要写“无”“未作答”“/”。空答的定义是**该空没有任何可见作答**；图上写了字、画了图、标了箭头都不算空答。空答是文本结论，不由像素判。
-4. 看不准写 `flags: ["ambiguous"]`，不猜；画图空（`kind=drawing`）画了东西就写 `"empty": false, "text": "（作图）", "flags": ["drawing"]`，并在 `note` 里用一句话写清画了什么（只描述画面，不判对错）；虚线框全空才写 `"empty": true, "flags": ["drawing"]`，`note` 写 `"未作答"`。
+3. 空答写 `"empty": true`，不得写“无”“未作答”“/”。空答的定义是**该空没有任何可见作答**；图上写了字、画了图、标了箭头都不算空答。空答是文本结论，不由像素判。
+4. 无法确定时写 `flags: ["ambiguous"]`，不猜；画图空（`kind=drawing`）画了东西就写 `"empty": false, "text": "（作图）", "flags": ["drawing"]`，并在 `note` 里用一句话写清画了什么（只描述画面，不判对错）；虚线框全空才写 `"empty": true, "flags": ["drawing"]`，`note` 写 `"未作答"`。
 5. 同一题块里的多个小问按清单顺序读，不把上一空的文字并到下一空。
-5b. **页与页并行、两遍一次发满**：2 名学生 × 2 页 × 2 遍 = 8 个空上下文 subagent 一次发出，不要一页一页等；记一行 `log_parallel.py --stage 02 --units <页数> --agents <8>`。
+5b. **页与页并行、两遍一次发满**：2 名学生 × 2 页 × 2 遍 = 8 个空上下文 subagent 一次发出，不得一页一页等；记一行 `log_parallel.py --stage 02 --units <页数> --agents <8>`。
 6. 两遍独立：第二遍不看第一遍 JSON，另起空上下文 subagent；两遍只比文本，框由题块固定。
 
 ## 第三步 落库与对账
@@ -93,7 +93,7 @@ python skill/scripts/read_store.py --run runs/<ts> --student <学生> --page <�
   --blocks 02-scan/<学生>/blocks-p<页>
 ```
 
-裁决之后要再跑一次落库（把 `needs_human` 清空、让 02 闸门真正闭合），加 `--respect-adjudication`：
+裁决之后要再执行一次落库（把 `needs_human` 清空、让 02 闸门真正闭合），加 `--respect-adjudication`：
 
 ```bash
 python skill/scripts/read_store.py ... --respect-adjudication
@@ -116,10 +116,10 @@ python skill/scripts/read_store.py ... --respect-adjudication
 
 ## 时间预算
 
-1. OCR 单页 1.3 到 1.7 秒，Layout 单页约 0.6 秒（16 线程 CPU），都在识别开始时跑一次。
+1. OCR 单页 1.3 到 1.7 秒，Layout 单页约 0.6 秒（16 线程 CPU），都在识别开始时执行一次。
 2. 题块裁图、子空候选与清单生成是毫秒级。
 3. 模型按题块读，一页通常 2 到 5 块；两遍独立读，不读整页两遍。
-4. 不在读数阶段反复试裁、调框、放大；看不准写 `ambiguous`，不进第二轮裁图循环。
+4. 不在读数阶段反复试裁、调框、放大；无法确定时写 `ambiguous`，不进第二轮裁图循环。
 
 ## 闸门
 

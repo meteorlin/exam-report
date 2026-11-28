@@ -20,28 +20,28 @@ from pathlib import Path
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import PROJECT_ROOT, find_run_dir, log, write_json  # noqa: E402
+from common import (find_run_dir, load_topic_table, log,  # noqa: E402
+                    resolve_topics, write_json)
 
 TOPIC_NAMES: dict[str, str] = {}
 
 
-def load_topics() -> dict[str, str]:
+def load_topics(run_dir=None, explicit: str | None = None) -> dict[str, str]:
+    """考点名：显式参数 > EXAM_TOPICS > run 内 00-topics.json > 项目根唯一 CSV。
+
+    用户给的考点枚举表放哪都行，不要求放项目根；找不到时只显示编号，不报错。
+    """
     if TOPIC_NAMES:
         return TOPIC_NAMES
-    # 考点表由用户提供：EXAM_TOPICS 指定，或在项目根找第一个带「编号」列的 csv
-    env = os.environ.get("EXAM_TOPICS")
-    if env:
-        path = Path(env)
-    else:
-        path = next((c for c in sorted(PROJECT_ROOT.glob("*.csv"))
-                     if c.is_file()
-                     and "编号" in c.read_text(encoding="utf-8-sig", errors="ignore")[:200]),
-                    PROJECT_ROOT / "topics.csv")
-    if path.exists():
-        with open(path, encoding="utf-8-sig", newline="") as f:
-            for row in csv.DictReader(f):
-                if row.get("编号"):
-                    TOPIC_NAMES[row["编号"].strip()] = row.get("名称", "").strip()
+    path = resolve_topics(explicit, run_dir)
+    if path is None:
+        print("[提示] 未提供考点枚举表：只显示考点编号（T01…），名称留空。"
+              "用 --topics <csv> 或环境变量 EXAM_TOPICS 指定。", file=sys.stderr)
+        return TOPIC_NAMES
+    if run_dir is not None:
+        log(run_dir, f"[score] 考点表：{path}")
+    for key, row in load_topic_table(path).items():
+        TOPIC_NAMES[key] = row.get("name") or ""
     return TOPIC_NAMES
 
 
@@ -107,6 +107,7 @@ def main() -> int:
     ap.add_argument("--run")
     ap.add_argument("--paper", default="01-paper/paper.xml")
     ap.add_argument("--student")
+    ap.add_argument("--topics", default="", help="考点枚举表 CSV；不给则按 EXAM_TOPICS > run 内登记 > 项目根唯一 CSV 找")
     ap.add_argument("--template", action="store_true")
     ap.add_argument("--check-paper", action="store_true")
     ap.add_argument("--report", action="store_true")
@@ -120,7 +121,7 @@ def main() -> int:
         build_template(paper_path, args.student, run_dir / "03-score" / args.student / "score.xml")
         return 0
 
-    topics = load_topics()
+    topics = load_topics(run_dir, args.topics or None)
     full, questions, blanks = read_paper(paper_path)
     errors: list[str] = []
 

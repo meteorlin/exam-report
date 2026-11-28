@@ -19,7 +19,7 @@ _ensure_runtime()
 
 from PIL import Image, __version__ as PIL_VERSION  # noqa: E402
 
-from common import (DATA_DIR, PROJECT_ROOT, PROJECT_ROOT as ROOT, log, sha256_file,
+from common import (DATA_DIR, PROJECT_ROOT, PROJECT_ROOT as ROOT, log, now_iso, sha256_file,
                     stage, write_json, iter_images)  # noqa: E402
 
 
@@ -179,6 +179,8 @@ def main() -> int:
                     help="试卷 PDF 只取这些页，如 1-12；同一个 PDF 兼作答案时必填")
     ap.add_argument("--answer-pages", default="",
                     help="答案 PDF 只取这些页，如 13-24；同一个 PDF 兼作卷面时必填")
+    ap.add_argument("--topics", default="",
+                    help="考点枚举表 CSV（放哪都行）；登记进 run 的 00-topics.json，score/verify_pack 直接取")
     args = ap.parse_args()
 
     run_dir = Path(args.run)
@@ -299,6 +301,24 @@ def main() -> int:
             "students": list(inputs["students"].keys()),
         }
         write_json(run_dir / "00-env.json", env)
+
+        # 考点枚举表是用户资产，放哪都行；登记一份，下游不必再猜路径
+        if args.topics:
+            tpath = Path(args.topics)
+            if not tpath.is_absolute():
+                tpath = PROJECT_ROOT / tpath
+            if not tpath.is_file():
+                raise SystemExit(f"--topics 指向的文件不存在: {tpath}")
+            try:
+                registered = str(tpath.resolve().relative_to(PROJECT_ROOT)).replace("\\", "/")
+            except ValueError:
+                registered = str(tpath.resolve())
+            write_json(run_dir / "00-topics.json", {
+                "path": registered,
+                "sha256": sha256_file(tpath),
+                "registered_at": now_iso(),
+            })
+            log(run_dir, f"[ingest] 考点枚举表登记: {registered}")
 
         log(run_dir, f"[ingest] 卷面 {len(paper_images)} 页, 答案 {len(answer_pages)} 页 "
                      f"(答案 PDF {len(pdfs)} 个, dpi={args.dpi})")

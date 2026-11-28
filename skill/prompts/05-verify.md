@@ -19,7 +19,7 @@ python skill/scripts/overlay_boxes.py --run runs/<ts> --student <姓名> --page 
 - 多行作答的块有没有把最后一行、最终表达式切在外面。
 - 配图、画图块有没有切到边框、箭头、标注。
 
-2. 只回“哪些编号不对”。对 subagent 报 `cut` 的块，和你在叠框里看出问题的块，改 `work/grids-<学生>.json` 里对应的那一行格子，重跑 `fine_parts.py` 裁这一段，再让该区段只重读这几块；其他块不动，也不重读整页。
+2. 只回“哪些编号不对”。对 subagent 报 `cut` 的块，和你在叠框里看出问题的块，改 `work/grids-<学生>.json` 里对应的那一行格子，重新执行 `fine_parts.py` 裁这一段，再让该区段只重读这几块；其他块不动，也不重读整页。
 
 3. 逐块裁决，写 `work/decisions-<学生>-p<页>.json`：
 
@@ -47,4 +47,4 @@ python skill/scripts/pack_verify.py --run runs/<ts> --student <姓名> --page <�
 
 ## 通过线
 
-`pack_verify.py` 退出码 0：未决块为零，每块有确定读法。整页叠框回看没有漏块、重叠、串行。需要升级时（某块反复判不准），让第二个 subagent 只看该块小图复读一遍，再用 `compare_passes.py` 比两份文本；这是抽检手段，不是必需环节。
+`pack_verify.py` 退出码 0：未决块为零，每块有确定读法。整页叠框回看没有漏块、重叠、串行。需要升级时（某块反复无法判定），让第二个 subagent 只看该块小图复读一遍，再用 `compare_passes.py` 比两份文本；这是抽检手段，不是必需环节。

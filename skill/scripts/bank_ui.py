@@ -25,7 +25,7 @@ from bootstrap import ensure as _ensure_runtime  # noqa: E402
 _ensure_runtime()
 
 import bank_patch as bp  # noqa: E402
-from common import PROJECT_ROOT, escape_html, now_iso, read_json  # noqa: E402
+from common import PROJECT_ROOT, escape_html, load_topic_table, now_iso, read_json, resolve_topics  # noqa: E402
 from rich_text import rich  # noqa: E402
 
 MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -36,21 +36,9 @@ KIND_CN = {"choice": "选择", "fill": "填空", "solve": "解答", "draw": "作
 
 # ---------------------------------------------------------------- 数据
 def load_topics() -> dict[str, dict]:
-    """考点枚举表：编号 → {名称, 上级}。找不到就返回空表，页面只显示编号。"""
-    for base in (PROJECT_ROOT, Path.cwd()):
-        p = base / "考点枚举表.csv"
-        if not p.is_file():
-            continue
-        import csv
-        out: dict[str, dict] = {}
-        with open(p, encoding="utf-8-sig", newline="") as f:
-            for row in csv.DictReader(f):
-                key = (row.get("编号") or "").strip()
-                if key:
-                    out[key] = {"name": (row.get("名称") or "").strip(),
-                                "parent": (row.get("上级考点") or "").strip()}
-        return out
-    return {}
+    """考点枚举表：编号 → {名称, 上级}。放哪都行（--topics / EXAM_TOPICS / 项目根）；没有就只显示编号。"""
+    path = resolve_topics(extra_dirs=(Path.cwd(),))
+    return load_topic_table(path)
 
 
 def parse_filter(text: str) -> dict[str, set[str]]:

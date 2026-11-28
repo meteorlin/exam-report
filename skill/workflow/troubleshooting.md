@@ -2,24 +2,24 @@
 
 ## 常见故障
 
-0. `layout_setup.py --check` 退出码 3。看输出里的 `reasons`：缺 venv 就重新部署，缺模型就 `--seed` 或手动放权重，runtime 导入失败就看 venv 的 pip 日志。不要用主环境的 python 直接 import mineru。
-0b. 主环境没有 numpy/Pillow/lxml。`page_layout.py`、`sheet_structure.py`、`validate_xml.py` 会自动换 `.exam-layout/mineru/venv` 的解释器重跑；如果没部署，先跑 `layout_setup.py`。
+0. `layout_setup.py --check` 退出码 3。看输出里的 `reasons`：缺 venv 就重新部署，缺模型就 `--seed` 或手动放权重，runtime 导入失败就看 venv 的 pip 日志。不得用主环境的 python 直接 import mineru。
+0b. 主环境没有 numpy/Pillow/lxml。`page_layout.py`、`sheet_structure.py`、`validate_xml.py` 会自动换 `.exam-layout/mineru/venv` 的解释器重新执行；如果没部署，先执行 `layout_setup.py`。
 1. 把步骤说明当成空。卷面「③第三步，合成II：……」没有作答线时不是空，不给分、不写进逐空表。
-2. 卡片展示错行。一个块含多个空时按空号取行，取不到写「（空答）」，不要用整块文本顶替某一空。
+2. 卡片展示错行。一个块含多个空时按空号取行，取不到写「（空答）」，不得用整块文本顶替某一空。
 3. 判分与归因不一致。卡片「为什么错」优先用该空 score 的 reason，不用聚类层的 cause。
 4. `pdftoppm` 报 log4cxx 日志错误但能出图。以输出文件是否存在为准，不用返回码判断。
 5. 裁剪块超限。短边超过 400 或长边超过 1200 时回精裁拆块，不缩图。
-6. `ocr_page.py` 退出码 3。OCR 未部署或缺权重；02 不能跳过，先按 `00-setup.md` 的「必须：OCR」装 `ocr_setup.py`，再重跑。
+6. `ocr_page.py` 退出码 3。OCR 未部署或缺权重；02 不能跳过，先按 `00-setup.md` 的「必须：OCR」装 `ocr_setup.py`，再重新执行。
 7. 题块漏题。`checklist-p<页>.json` 的空号数少于 `paper.xml`；先看 OCR 有没有题号行，再修 OCR 或题块边界；`--questions` 只用于限定范围，不能替代 OCR。漏题不能静默进判分。
 7b. `crosscheck.ok=false`。看三个列表：`blocks_without_layout` 是 OCR 题块没有 Layout 文本区域覆盖，`uncovered_layout_regions` 是 Layout 有文本区但没归到题块，`graphics_outside_blocks` 是图表区落在题块外。先修 OCR 题号行/题块边界；确认 Layout 误报后也要留记录，不能直接把 false 改成 true。
 8. 并排空漏一个。清单会列出两个空，模型只填了一个；`read_store.py` 的缺失检查会报出来，回 `prompts/02-read.md` 按清单逐空重读。仍分不开时标 `needs-human`，或对那一页人工裁一次；不建跨页固定坐标，不把 bbox 写进 skill。
 9. OCR 把手写公式、字母读错。OCR 只做候选与锚点；`ocr-diff` 只进提示，不改写模型读数。以模型两遍读数为准，存疑进复核。
 10. 某条带只有一条作答线、没有题号。正常：裁图时 `crop_top` 会向上带 34px 把题号包进来；若还是缺题号，说明题号没检到，回第一步重切。
-11. 版面模型把手写公式标成 `inline_formula`。只影响区域标签，不影响横带与框；不要按标签过滤空。
+11. 版面模型把手写公式标成 `inline_formula`。只影响区域标签，不影响横带与框；不得按标签过滤空。
 12. 报告一致性检查失败。按脚本报的具体空号改 `report.xml` 或 `score.xml`，不手改 `scores.json`。
-13. 冻结反复失败。确认 `00-run.log` 已停写；`00-watchdog.md` 与 `06-review/` 已在冻结清单外，审计不要再往其他产物里写。
+13. 冻结反复失败。确认 `00-run.log` 已停写；`00-watchdog.md` 与 `06-review/` 已在冻结清单外，审计不得再往其他产物里写。
 14. 冻结后仍报通过。核对 `packet.md` 是否重算了哈希；只信 `freeze.json` 的 verdict 会漏掉冻结后的改动。
-15. 卡片贴了整页图或整块截图。题干图用 `question@figure` 或 `blank@figure`，按 `crop-protocol.md` 的卷面图表裁；答题卡截图用 `blocks/` 的逐空图，不要拿整页或整块顶替。
+15. 卡片贴了整页图或整块截图。题干图用 `question@figure` 或 `blank@figure`，按 `crop-protocol.md` 的卷面图表裁；答题卡截图用 `blocks/` 的逐空图，不得拿整页或整块顶替。
 16. 图表切边、缺表头、缺坐标轴。版面候选只是 L1；L3 必须回看坐标轴两端、刻度、单位、图例、表头、箭头与图形端部，切了就扩 10 到 20px 重裁，最多两次。
 17. `figures.json` 缺项或哈希对不上。每张被 `paper.xml` 引用的图/表都要有一条，`file`、`bbox`、`sha256`、`l3.status`、`l3.checks`、`l3.adjustments` 齐全；`verify_pack.py` 的审计检查不过就不冻结。
 

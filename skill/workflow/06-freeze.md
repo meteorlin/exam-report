@@ -2,14 +2,14 @@
 
 ## 单独运行
 
-前置：运行目录里已经有要交付的产物（至少 paper、scores、report.xml、report.html）；不需要重跑识别或判分。
+前置：运行目录里已经有要交付的产物（至少 paper、scores、report.xml、report.html）；不需要重新执行识别或判分。
 命令：`freeze_check.py --run runs/<ts> --window 60 --interval 5`，再 `verify_pack.py --run runs/<ts>`。
 产出：`06-review/freeze.json`、`packet.json`、`packet.md`。
 下游：07 强校验；冻结后任何产物改动都会让结论作废。
 
 ## 目标
 
-在交付前把产物定稿，证明观察窗口内文件没有被改动，并用机器检查把能自动判的判据跑完。
+在交付前把产物定稿，证明观察窗口内文件没有被改动，并用机器检查把能自动判的判据执行完毕。
 
 ## 做什么
 
@@ -50,6 +50,6 @@ python skill/scripts/verify_pack.py --run runs/<ts>
 
 ## 失败处理
 
-1. 冻结反复失败：确认没有进程在写运行目录，watchdog 日志不要写进运行目录。
+1. 冻结反复失败：确认没有进程在写运行目录，watchdog 日志不得写进运行目录。
 2. 哈希复核失败：说明冻结后又改了产物，重新冻结，之前的校验结论作废。
 3. 自检失败：按报错的具体文件与空号改，不手改 `scores.json` 或 `packet.json`。

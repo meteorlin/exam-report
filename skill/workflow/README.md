@@ -1,6 +1,6 @@
 # 流程索引
 
-本目录按环节拆分。每个环节都能单独跑，只要它的输入已存在；本批只是把这些环节串起来。SKILL.md 只做介绍与路由。
+本目录按环节拆分。每个环节都能单独执行，只要它的输入已存在；本批只是把这些环节串起来。SKILL.md 只做介绍与路由。
 
 ## 环节表
 
@@ -18,15 +18,16 @@
 | 6 | 冻结与自检 | 已完成的运行目录 | `freeze.json`、`packet.md` | `06-freeze.md` |
 | 7 | 强校验 | 冻结后的运行目录 | `review-*.md` | `07-review.md` |
 | 旁路 | 题库浏览与补丁 | 题库目录；老师导出的 `.bankpatch` | `_ui/bank-view.html`、落盘记录 | `08-edit.md` |
+| 旁路 | 用户帮助（help） | 运行目录（可无） | 可介入环节清单、页面路径、当前进度 | `../HELP.md`、`../scripts/help.py` |
 
 提示词在 `../prompts/`，与环节一一对应；校验清单位于 `../templates/review-checklist.md`。故障排查与已知取舍见 `troubleshooting.md`。卷面图表先取版面候选再按 L1 到 L3 确认；答题卡按 OCR 题块、`paper.xml` 空号清单与两遍逐块读数，两个口径都写在 `crop-protocol.md`。
 
 ## 独立运行与串行
 
-1. 每个流程文件开头有「单独运行」，写清前置输入、命令、产出与下游用途；输入齐全时不必先跑前面的环节。
-2. 环节之间只靠文件交接。重跑某一环节后，依赖它的下游结果要重算，已冻结的结论作废。
-3. 识别可以按学生、按页单独跑；判分可以按学生单独跑；报告默认按批次装配，单生重渲染要求该生的 `analysis.xml` 已存在。
-4. 串行只用于跑完整批：0 到 7 依次执行，每一步先过本环节的闸门。
+1. 每个流程文件开头有「单独运行」，写清前置输入、命令、产出与下游用途；输入齐全时不必先执行前面的环节。
+2. 环节之间只靠文件交接。重新执行某一环节后，依赖它的下游结果要重算，已冻结的结论作废。
+3. 识别可以按学生、按页单独执行；判分可以按学生单独执行；报告默认按批次装配，单生重渲染要求该生的 `analysis.xml` 已存在。
+4. 串行只用于运行完整批次：0 到 7 依次执行，每一步先过本环节的闸门。
 
 ## 全局约束
 
@@ -42,16 +43,17 @@
 0. 接到需求先起 watchdog：语义审计 subagent 一个（按 `prompts/00-watchdog.md`），机器审计用 `watchdog.py --audit`。
 1. 首次使用先按 `00-setup.md` 部署版面引擎与 OCR；`layout_setup.py --check` 与 `ocr_setup.py --check` 都退出码 0 才继续。
 2. 在项目根执行 `00-run.md` 的登记命令，拿到运行目录。
-3. 按 `01-paper.md` 写试卷结构并校验；每页先跑 `page_layout.py paper` 拿题目区与图表候选。
+3. 按 `01-paper.md` 写试卷结构并校验；每页先执行 `page_layout.py paper` 拿题目区与图表候选。
 4. 对每个学生的每一页执行 `02-recognition.md`：`page_layout.py detect` 出 Layout 区域 → `ocr_page.py` 出 OCR 标签与子空候选 → `page_blocks.py` 先抽子空、再切题块、生成空号清单与题块图，并核对 Layout `crosscheck.ok` → 第一遍逐块读数 → 第二遍独立读数 → `read_store.py` 校验覆盖、合并两遍、交叉 OCR，写 `read-p<页>.json` 与 `verify`。OCR 与 Layout 都是必需步骤。
 5. 按 `03-score.md` 写逐空判分并汇总。
 6. 按 `04-analysis.md` 写归因、配题与聚类。
-7. 按 `05-report.md` 装配并渲染报告，看到一致性检查通过。
-8. 按 `06-freeze.md` 冻结并跑机器自检。
-9. 每个阶段闸门后跑一次 `watchdog.py --audit --stage <阶段>`，偏差清零再进下一步；交付前 `--stage 6` 必须退出码 0。
-10. 用户要求强校验时，按 `07-review.md` 起两个空上下文 subagent。
+7. **按 `05b-review.md` 生成批次审阅页，供教师逐空校对转录**：`review_ui.py` 生成页面 → 教师完成修改并导出 `.reviewpatch` → `apply_review_patch.py` 落盘（重判并重出报告）；随后按新转录重判相关空格、重写其 `cause`，再执行 `score.py` 与 `rerender.py`。本环节位于报告生成之前，教师核对完成后才产出第一版报告。
+8. 按 `05-report.md` 装配并渲染报告，看到一致性检查通过（补丁落盘时 `rerender.py` 已经生成过一版；改过判分或归因才需要重新执行）。
+9. 按 `06-freeze.md` 冻结并执行机器自检。
+10. 每个阶段闸门后执行一次 `watchdog.py --audit --stage <阶段>`，偏差清零再进下一步；交付前 `--stage 6` 必须退出码 0。
+11. 用户要求强校验时，按 `07-review.md` 起两个空上下文 subagent。
 
-每次修改产物后，冻结与评审都要重来；不要拿旧结论当新产物的通过结论。
+每次修改产物后，冻结与评审都要重来；不得拿旧结论当新产物的通过结论。
 
 ## 通过线
 
@@ -61,7 +63,7 @@
 | 格式 | 所有 XML 通过 xsd；单轮 schema 版本不混用；paper 为 v2 |
 | 小问 | `paper.xml` 里每空有 `sub`、每个 `sub` 有文本；`stem` 里不再串着小问标记；卡片按小问逐行 |
 | 配题带图 | 引自题库且题库该题有图的变式，`practice/figure` 非空且文件存在；`verify_pack --bank` 与 `watchdog --stage 4` 都查 |
-| 空答 | 空答＝没有任何可见作答；作图空画了东西要写 `empty:false` + `text:(作图)`，报告里不许出现「（空答）」 |
+| 空答 | 空答＝没有任何可见作答；作图空画了东西要写 `empty:false` + `text:(作图)`，报告里不得出现「（空答）」 |
 | 版面 | 试卷 `page_layout.py paper` 退出码 0；答题卡 `page_layout.py detect` 与 `ocr_page.py` 退出码 0；`page_blocks.py` 退出码 0，`crosscheck.ok=true` |
 | 识别 | `read-p<页>.json` 覆盖清单全部空号，无重复、无坐标字段；`read_store.py` 退出码 0；`verify/page<页>.xml@compared` 为 `pass1-vs-pass2` |
 | 空答 | 空答由模型按清单写 `empty`，两遍文本不一致进复核；不像素判空，不按作答线判空；画图空标 `drawing` |

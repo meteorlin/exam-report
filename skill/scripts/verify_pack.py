@@ -734,12 +734,12 @@ def main() -> int:
                 if None not in seq and seq != sorted(seq):
                     fig_order_bad.append(f"{tag}:{'/'.join(fitems)}")
                     break
-            # 前置空的答案本身是图（轨道表示式、结构式、曲线示意）时，优先用 ⟦图:路径⟧；
+            # 前置空的答案本身是图（结构式、示意图、曲线等）时，优先用 ⟦图:路径⟧；
             # 图取不到才允许用题库登记过的 caption（对上 figures.json/answer_images 里的说明）。
             for cap in re.findall(r"〔参考答案：([^〕]*)〕", stem):
                 if "⟦图:" in cap:
                     continue
-                if len(cap) >= 8 and re.search(r"↑↓|轨道表示式|自上而下|曲线示意|见答案图", cap):
+                if len(cap) >= 8 and re.search(r"↑↓|轨道表示式|结构式|示意图|装置图|接线图|自上而下|曲线示意|见答案图", cap):
                     if any(c and (c in cap or cap in c) for c in bank_captions):
                         continue
                     pic_bad.append(f"{tag}:{cap[:18]}")

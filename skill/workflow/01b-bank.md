@@ -60,10 +60,10 @@ bank_figures.py 默认不收 VML/OLE 图（公式对象多是 VML，收进来会
 4. 每张图都要有 caption（`figures.json`）；答案图的内容说明写 `source.json` 的 `answer_images`。
    4d. **答案图必须是不透明的白底图**：报告会把图压成 JPEG 内嵌，带透明通道的 PNG 透明区会变黑，黑线条的答案图整张看不见。`extract_paper_text.py` 落盘时已自动压白底；手工补图也要先压白底，再放进 `figures/answers/`。
 4b. **答案是图的空必须挂 `answerImage`，不能只写文字转写**：答案区里是「⟦图:doc-NNN.png⟧」的位置
-   （轨道表示式、结构简式、装置图、曲线、晶胞投影），把那张图复制到 `<年份>/figures/answers/`，
+   （结构式、示意图、装置图、曲线、投影图），把那张图复制到 `<年份>/figures/answers/`，
    在该空写 `<answerImage>figures/answers/<文件名></answerImage>`，`<answer>` 只留一句概括
-   （如「基态 Fe^{2+} 的 3d 电子轨道表示式」），细节交给图。`source.json` 的 `answer_images` 按空号
-   登记 `file` 与 `caption`。把图转写成「↑↓ ↑ ↑ ↑ ↑」这类文字，`bank_check.py` 会按
+   （如「该结构的示意图（标注了两处关键部件）」），细节交给图。`source.json` 的 `answer_images` 按空号
+   登记 `file` 与 `caption`。把图转写成文字说明，`bank_check.py` 会按
    「答案写成了图片的文字说明」阻断（确属特殊情况在 `answer_text_waivers` 登记理由）。
    图是下游配题时行内引用的唯一来源：题库丢了这张图，变式只能用 caption 顶，学生就看不到图。
 4c. **每张图要记 `order`（出现顺序）**：`figures.json` 里每张图必须有 `order`。卷面来源（有 `page` 与真实 `bbox`）按 `(page, y, x)` 排，`order_basis: page_bbox`；DOCX 来源（`bbox` 是 `[0,0,w,h]`、没有版面坐标）只能按 `(题号, 小问号或 0, 文档内先后)` 重建，`order_basis: question_sub`。`sub@figure` 里挂多张图时，必须按 `order` 从小到大用 `;` 拼，`bank_check.py` 会核对。下游配题、报告排版都按这个顺序，不靠模型判断「哪张先」。

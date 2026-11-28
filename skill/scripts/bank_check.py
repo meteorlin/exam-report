@@ -155,7 +155,7 @@ def main() -> int:
                 # 答案不能是图片的文字说明：应挂 answerImage，或改写成可渲染的公式
                 _a = (b.findtext("answer") or "").strip()
                 if not aimg_raw and re.search(
-                        r"表示式为：|曲线示意|（见答案图）|见下图|↑↓|轨道表示式|结构简式为图", _a):
+                        r"表示式为：|曲线示意|（见答案图）|见下图|↑↓|轨道表示式|结构式|示意图|装置图|结构简式为图", _a):
                     caption_answers.append(b.get("id"))
         # 入库终检：模型必须按题重做一遍并留下 self_check，否则闸门不放行
         sc = source_data.get("self_check") or {}

@@ -67,9 +67,9 @@ python skill/scripts/ingest.py --batch <卷面标识> \
 
 ```bash
 python skill/scripts/preflight.py --paper <同一份试卷> --scan <新班答题卡目录> \
-  --batch "2025广东化学__高三2班" --confirm
+  --batch "<卷面标识>__<班级>" --confirm
 python skill/scripts/ingest.py                 # 日志里会出现「复用卷面资产」
-python skill/scripts/paper_asset.py --check --batch "工作区/批次/2025广东化学__高三2班"
+python skill/scripts/paper_asset.py --check --batch "工作区/批次/<卷面标识>__<班级>"
 ```
 
 复用的是 `paper.xml`、图表与页图；判分、归因、报告仍然按班各算一份，互不覆盖。

@@ -6,13 +6,13 @@
 
 ```bash
 # 试卷结构化做完并校验通过后，发布成资产（从批次里取）
-python skill/scripts/paper_asset.py --publish --batch 工作区/批次/2025广东化学
+python skill/scripts/paper_asset.py --publish --batch 工作区/批次/<卷面标识>
 
 # 只看资产状态：每个卷面的哈希、来源、被哪些批次复用
 python skill/scripts/paper_asset.py --list
 
 # 校验某个批次的 paper.xml 是否仍与资产一致
-python skill/scripts/paper_asset.py --check --batch 工作区/批次/2025广东化学__高三2班
+python skill/scripts/paper_asset.py --check --batch 工作区/批次/<卷面标识>__<班级>
 ```
 
 资产目录固定内容：`paper.xml`、`figures/`、`figures.json`、`source.json`、

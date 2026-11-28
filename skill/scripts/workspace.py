@@ -143,11 +143,21 @@ def default_batch_name(source: Path | str) -> str:
     return slug(p.stem, fallback="本次试卷")
 
 
+BATCH_MARKERS = ("00-manifest.json", "00-preflight.json", "00-run.log")
+
+
 def list_batches(base: Path | None = None) -> list[Path]:
+    """批次目录：只认带批次标记文件的目录。
+
+    以前任何子目录都当批次，`批次/工作区/知识点/` 这种被脚本误写的目录会混进批次列表，
+    再被知识点统计当成一个空批次算进去。没有标记文件的目录一律不算批次。
+    """
     d = batches_dir(base)
     if not d.is_dir():
         return []
-    return sorted(p for p in d.iterdir() if p.is_dir() and not p.name.startswith((".", "_")))
+    return sorted(p for p in d.iterdir()
+                  if p.is_dir() and not p.name.startswith((".", "_"))
+                  and any((p / m).is_file() for m in BATCH_MARKERS))
 
 
 def latest_batch(base: Path | None = None) -> Path | None:

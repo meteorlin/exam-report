@@ -34,8 +34,8 @@ _ensure_runtime()
 
 from lxml import etree  # noqa: E402
 
-from common import (DATA_DIR, PROJECT_ROOT, SCHEMA_DIR, find_batch_dir, now_iso, read_json,
-                    sha256_file)  # noqa: E402
+from common import (DATA_DIR, FIG_HINT, PROJECT_ROOT, SCHEMA_DIR, find_batch_dir,  # noqa: E402
+                    now_iso, read_json, sha256_file)
 import workspace as ws  # noqa: E402
 from validate_xml import validate_one  # noqa: E402
 
@@ -66,8 +66,9 @@ def _resolve(rel: str, bases: list[Path]) -> Path | None:
 def audit(run_dir: Path, upto: str = "6") -> list[dict]:
     devs: list[dict] = []
 
-    def add(stage: str, rule: str, detail: str, fix: str):
-        devs.append({"stage": stage, "rule": rule, "detail": detail, "fix": fix})
+    def add(stage: str, rule: str, detail: str, fix: str, blocking: bool = True):
+        devs.append({"stage": stage, "rule": rule, "detail": detail, "fix": fix,
+                     "blocking": blocking})
 
     limits = STAGES[: STAGES.index(upto) + 1] if upto in STAGES else STAGES
 
@@ -220,6 +221,28 @@ def audit(run_dir: Path, upto: str = "6") -> list[dict]:
                                                             for b in q.findall("blank")]:
                         refs += [x.strip() for x in group.split(";") if x.strip()]
                 refs = list(dict.fromkeys(refs))
+                # 题干提到图/表却没绑图：报告里就只剩一句「如图」，属于整类证据缺失。
+                # 判据与 verify_pack 共用 common.FIG_HINT（跨学科，只收「图/表指代」）。
+                unbound = []
+                for q in qs:
+                    body = " ".join([q.findtext("stem") or ""]
+                                    + [(o.text or "") for o in q.findall("option")]
+                                    + [(s.text or "") for s in q.findall("sub")]
+                                    + [(b.get("prompt") or "") for b in q.findall("blank")])
+                    has = any(x.strip() for group in [q.get("figure") or ""]
+                              + [b.get("figure") or "" for b in q.findall("blank")]
+                              for x in group.split(";"))
+                    if FIG_HINT.search(body) and not has:
+                        unbound.append(f"第{q.get('no')}题")
+                if unbound:
+                    add("1", "P0 题干提到图/表却没绑图", "、".join(unbound[:6]),
+                        "按 L1~L3 把图表裁出来绑上 question@figure / blank@figure；"
+                        "不许在题干里写「（配图：…）」「（表格：…）」糊过去")
+                manifest0 = run_dir / "01-paper" / "figures.json"
+                if not manifest0.is_file():
+                    add("1", "缺图表审计清单", "01-paper/figures.json 不存在",
+                        "无论引用几张图都要落盘：0 引用写 {\"figures\": []}，"
+                        "否则分不清「本题无图表」和「没核图表」")
                 if refs:
                     allowed = {_resolve(p.get("path", ""), [run_dir, DATA_DIR])
                                for p in paper_pages}

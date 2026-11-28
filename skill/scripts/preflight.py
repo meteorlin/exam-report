@@ -204,12 +204,19 @@ def build(args) -> dict:
         "" if scan else "指出实际目录")
     if bank and ws.bank_years(bank):
         bank_detail = f"{bank}（已有 {ws.bank_years(bank)}）"
+        bank_mode = "built"
     elif bank:
         bank_detail = f"{bank}（尚未建库）"
+        bank_mode = "empty"
     else:
-        bank_detail = "无（本次配题只能自编）"
-    chk("bank", "题库位置", bank is not None, bank_detail,
-        "" if bank else "给出题库目录，或确认本次不建库")
+        bank_detail = "无"
+        bank_mode = "empty"
+    if args.no_bank and bank_mode != "built":
+        bank_mode = "self-made"
+        bank_detail += "（用户已确认本次不建库，配题全部自编）"
+    chk("bank", "题库位置", bank_mode != "empty", bank_detail,
+        "" if bank_mode != "empty" else
+        "给出题库目录并按 01b 建库；本次确实不建库，就加 --no-bank 把这句确认记进清单")
     chk("batch", "批次目录", bool(batch_name),
         (f"{batch_path}（已存在，会并进已有学生）" if batch_path and batch_path.is_dir()
          else f"{batch_path}（将新建）") if batch_name else "未定",
@@ -260,7 +267,8 @@ def build(args) -> dict:
                     "candidates": [str(p) for p in answer_many]},
         "scan": {"path": str(scan) if scan else "", "students": students,
                  "candidates": [str(p) for p in scan_many]},
-        "bank": {"path": str(bank) if bank else "", "years": ws.bank_years(bank)},
+        "bank": {"path": str(bank) if bank else "", "years": ws.bank_years(bank),
+                 "mode": bank_mode},
         "topics": {"path": str(topics) if topics else ""},
         "knowledge": {"path": str(ws.knowledge_dir(base)),
                       "exists": (ws.knowledge_dir(base) / "knowledge.json").is_file()},
@@ -301,8 +309,10 @@ def print_report(m: dict) -> None:
     line("答题卡", f"{scan['path']}（{len(scan['students'])} 名学生："
                    + "、".join(f"{s['name']} {s['pages']} 页" for s in scan["students"]) + "）"
          if scan["path"] else (cand(scan["candidates"]) if scan["candidates"] else "未定位到"))
+    bank_mode = m["bank"].get("mode") or ""
     line("题库", f"{m['bank']['path']}（已有 {m['bank']['years']}）" if m["bank"]["path"] and m["bank"]["years"]
-         else (f"{m['bank']['path']}（尚未建库）" if m["bank"]["path"] else "无"))
+         else (f"{m['bank']['path']}（尚未建库）" if m["bank"]["path"] else "无")
+         + ("　→ 本次配题全部自编（已由用户确认）" if bank_mode == "self-made" else ""))
     line("考点表", m["topics"]["path"] or "未提供（报告只显示编号）")
     line("知识点", m["knowledge"]["path"] + ("" if m["knowledge"]["exists"] else "（首次执行后生成）"))
     line("批次", (m["batch"]["path"] + ("（已存在，会并进已有学生）" if m["batch"]["exists"] else "（将新建）"))
@@ -340,6 +350,8 @@ def confirm_command(m: dict) -> str:
         parts.append(f'--scan "{m["scan"]["path"]}"')
     if m["bank"]["path"]:
         parts.append(f'--bank "{m["bank"]["path"]}"')
+    if (m["bank"].get("mode") or "") == "self-made":
+        parts.append("--no-bank")
     if m["topics"]["path"]:
         parts.append(f'--topics "{m["topics"]["path"]}"')
     if m["batch"]["name"]:
@@ -358,6 +370,8 @@ def main() -> int:
                     help="答案 PDF 只取这些页（同一个 PDF 兼作卷面时必填，如 13-24）")
     ap.add_argument("--scan", default="", help="学生答题卡目录（每生一个子目录）")
     ap.add_argument("--bank", default="", help="题库目录，默认 工作区/题库")
+    ap.add_argument("--no-bank", action="store_true",
+                    help="本次不建题库、配题全部自编：需要用户明确同意，同意后写进清单的 bank.mode")
     ap.add_argument("--topics", default="", help="考点枚举表 CSV")
     ap.add_argument("--batch", default="", help="批次名，默认取卷面文件名")
     ap.add_argument("--workspace", default="", help="工作区目录，默认 <项目根>/工作区")
@@ -376,6 +390,14 @@ def main() -> int:
     if args.confirm and not m["engine_ready"] and not args.allow_not_ready:
         print_report(m)
         print("\n[未确认] 版面引擎或 OCR 未就绪：先部署；本次若只做纯文本建库，加 --allow-not-ready。")
+        return 3
+    if args.confirm and m["bank"]["mode"] == "empty":
+        m["status"] = "pending"          # 被拦住就别在结尾写「已确认」
+        print_report(m)
+        print("\n[未确认] 题库还没有内容。两条路二选一：")
+        print("  · 建库：把历年真题放进题库目录，按 workflow/01b-bank.md 建好再来")
+        print("  · 不建库：确认本次配题全部自编后，同一条命令加 --no-bank")
+        print("  这一步不能靠「确认开工」带过：没有题库，报告里的同类题训练就只能自编。")
         return 3
 
     base = Path(m["workspace"]["path"])

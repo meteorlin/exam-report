@@ -29,6 +29,23 @@ def blank_list(s: str) -> list[str]:
     return [x.strip() for x in s.replace("、", ";").replace(",", ";").replace("，", ";").split(";") if x.strip()]
 
 
+def compose_why(cause: str, reason: str) -> str:
+    """「为什么错」的取数顺序：`analysis.xml` 的 cause 是正文，`score.xml` 的 reason 只作补充。
+
+    score.xml 的 reason 是判分依据（选择题就是「选C；官方D」），本身不含错因；早先把它排在
+    cause 前面，报告里的归因就被压成一句对答案，analysis 写好的解释整段丢掉。
+    reason 里只挑给分口径类的信息（半步分、空答、扣分点）追加在后面。
+    """
+    cause = (cause or "").strip()
+    reason = (reason or "").strip()
+    if not cause:
+        return reason or "见截图"
+    if reason and reason not in cause and len(reason) > 6:
+        if any(k in reason for k in ("给一半", "给结构分", "给仪器分", "空答", "扣", "未写", "只给")):
+            return f"{cause}（判分口径：{reason}）"
+    return cause
+
+
 def load_refine(run_dir: Path, student: str) -> dict[str, dict]:
     out = {}
     for p in sorted((run_dir / "02-scan" / student).glob("refine-p*.xml")):
@@ -118,12 +135,15 @@ def load_alerts(run_dir: Path, student: str, blocks: dict[str, dict],
             adopted = ""
             if "已裁决采用「" in reason:
                 adopted = reason.split("已裁决采用「", 1)[1].split("」", 1)[0]
-            if adopted:
-                note = f"这一空手写较挤，已放大对照，按「{brief(adopted)}」计分。请对照截图看一眼是不是这个答案。"
-            elif a and b and a != b:
-                note = f"这一空两次读法不同（「{brief(a, 20)}」/「{brief(b, 20)}」），已按图核对计分。请对照截图确认。"
+            if a and b and a != b:
+                # 两次读法真的不一样：把两个读法都摆出来，老师一眼能判断该保留哪个
+                note = (f"这一空两次读法不同（模型「{brief(a, 24)}」／软件「{brief(b, 24)}」），"
+                        f"已按放大图裁决，按「{brief(adopted or a, 60)}」计分。请对着截图看一眼。")
+            elif adopted:
+                note = (f"这一空已按放大图裁决，按「{brief(adopted, 60)}」计分。"
+                        f"请对着截图看一眼是不是这个答案。")
             else:
-                note = "这一空字迹不太清楚，已按图核对计分。请对照截图确认。"
+                note = "这一空两次读数对不上、也没有裁决记录，已按放大图核对计分。请对照截图确认。"
             take(bid, note)
 
     for p in sorted((run_dir / "02-scan" / student).glob("transcribe-section-*.xml")):
@@ -326,7 +346,7 @@ def main() -> int:
                 if blank_kind.get(bid) in ("drawing", "draw"):
                     txt = "（作图空，见下方答题卡截图）"
             a = by_blank.get(bid, {})
-            why = reasons.get(bid) or a.get("cause") or "见截图"
+            why = compose_why(a.get("cause"), reasons.get(bid))
             ev = parts.get(bid) or (info.get("crop", "") if len(block_blanks) == 1 else "")
             wa = etree.SubElement(st, "wrong", topic=b["topic"], blank=bid,
                                   got=f"{b['got']:g}", max=f"{b['max']:g}",

@@ -11,6 +11,13 @@
 
 把卷面与官方答案做成逐空可对位的 `01-paper/paper.xml`，并把图表按卷面图表四级裁到 `01-paper/figures/`，供识别、判分、归因与报告引用。
 
+## 两条硬规矩（违反即返工）
+
+1. **不许用文字层或自制脚本直接拼 `paper.xml`**。看到 `work/build_paper.py`、`build_scores.py` 这类「把题目硬编码进 Python 再吐 XML」的做法，视为本环节没做：文字层里没有图，题干一旦靠人脑补写「（配图：…）」「（表格：…）」，报告就永远只有文字。`paper.xml` 必须是从页图逐题读出来的。
+2. **题干提到图/表就必须绑图**。`stem`/`option`/`sub` 里出现「如图、下图、如图所示、图中、示意图、图表、图 1、图 a、表格、下表」这类**跨学科的图/表指代**，而该题 `question@figure` 与所有 `blank@figure` 都为空，`verify_pack.py` 直接阻断。要么把图按 L1–L3 裁出来绑上，要么改写题干让它不再依赖图（几乎不会成立——那就老实裁图）。
+   - 各科自己的名物（物理/化学的装置、电路，地理的地图，历史的漫画，生物的显微照片……）不在硬判据里：它们只进「回头看一眼」的提示。看到提示就回原页确认，有图就绑。
+   - `01-paper/figures.json` **不论引用多少张都必须存在**：一张图都没引用时写 `{"figures": []}`，表示「已逐题核过、本题确无图表」。文件缺失时，「本题无图表」和「压根没核图表」在产物里长得一模一样，闸门分不出来。
+
 ## 输入
 
 1. 试卷源：同一份卷子只选一种，优先级 DOCX/DOC > 可解析 PDF > 扫描 PDF/图片。DOCX 直接读段落/表格/内嵌图片，PDF 先读文字层，只有文字层缺失的扫描件与图片才走 OCR；其他格式不混入。解析结果在 `01-paper/paper.txt`、`01-paper/source.json` 与 `01-paper/page-images/`。
@@ -107,6 +114,8 @@ python skill/scripts/score.py --batch 工作区/批次/<卷面标识> --check-pa
 python skill/scripts/paper_asset.py --publish --batch 工作区/批次/<卷面标识>
 ```
 
+`01-paper/figures.json` 缺失时发布直接失败：没有它，下一个班复用的资产就缺了图表审计清单。
+
 资产写在 `工作区/试卷/<卷面标识>/`：`paper.xml`、`figures/`、`figures.json`、`source.json`、页图与
 `asset.json`（论文哈希、来源、发布自哪个批次）。批次清单 `00-manifest.json` 会记下这笔哈希；
 之后再改 `paper.xml` 要重新发布，否则 `watchdog --audit --stage 1` 会报「卷面资产与批次不一致」。
@@ -117,7 +126,8 @@ python skill/scripts/paper_asset.py --publish --batch 工作区/批次/<卷面�
 2. 每空有 `answer`、`rule`、`topic`、`points`、`prompt`、`sub`；每个 `sub` 指向的小问存在。
 3. 参考答案与官方答案页逐条对过；发现答案本身可疑时在 `notes` 标出并停下报告，不按错答案判。
 4. 配图有归属题号，逐页人工核对，且 L3 已通过（坐标轴、单位、图例、表头、箭头、图形端部齐全）。
-5. `figures.json` 覆盖所有被引用的图/表，每条有 bbox、sha256、L3 检查项与调整次数；`verify_pack.py` 的审计检查全过。
+   **题干提到图/表却没有绑图，直接不合格**（`verify_pack.py`「题干提到图/表就绑了图」会点名到题）。
+5. `figures.json` 覆盖所有被引用的图/表，每条有 bbox、sha256、L3 检查项与调整次数；`verify_pack.py` 的审计检查全过。**没有引用任何图时也要有这份文件**（`{"figures": []}`），否则视为没核过图表。
 
 ## 常见错误
 

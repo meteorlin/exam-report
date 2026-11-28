@@ -23,14 +23,28 @@ _ensure_runtime()
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (DATA_DIR, PROJECT_ROOT, SCHEMA_DIR, find_batch_dir, load_topic_table,  # noqa: E402
-                    now_iso, read_json, resolve_topics, sha256_file, write_json)
+from common import (DATA_DIR, FIG_HINT, FIGURE_NOUN, PROJECT_ROOT, READING_RANGES,  # noqa: E402
+                    SCHEMA_DIR, find_batch_dir, load_topic_table, now_iso, read_json,
+                    resolve_topics, sha256_file, write_json)
 import workspace as ws  # noqa: E402
 from validate_xml import validate_one  # noqa: E402
 from crop import ink_bands  # noqa: E402
 from PIL import Image  # noqa: E402
 
 FORBIDDEN = "Agent" + "不允许读取"
+
+
+def _why_is_bare(why: str) -> bool:
+    """「为什么错」只剩一句对答案（选C；官方D / 写 85；官方 5），没写错在哪。
+
+    判据：提到官方答案，而整句短到只够放「学生的答案 + 官方答案」。真写了解释的归因
+    （学生选B；官方为A；B项把…）会明显更长，不会被误伤。
+    "空答：该空没有任何可见作答" 这类如实描述里没有「官方」，同样不会被判进来。
+    """
+    s = (why or "").strip()
+    if not s or not re.search(r"官方|正确答案", s):
+        return False
+    return len(s) <= 22
 
 
 def _resolve_any(rel: str, bases: list[Path]) -> Path | None:
@@ -166,25 +180,38 @@ def main() -> int:
                     blank_mismatch.append(f"{hp.parent.name}:{title}:横线{n_blank}/空{len(rows)}")
     add("报告卡片：设问横线数等于目标空数", not blank_mismatch, str(blank_mismatch[:6]))
 
-    # 5c) 审阅闸门：报告之前要有审阅页与落盘记录；不做校对必须有跳过记录
+    # 5c) 审阅闸门：报告之前要有审阅页与落盘记录；不做校对必须有**用户本人**的跳过记录。
+    # agent 写个 skip.json 给自己签字不算数——必须带 user_consent{text, at}，
+    # text 是用户的原话（「不用校对，直接出」这类），没有它就把闸门关死。
     review_page = run_dir / "_ui" / "review" / "batch-review.html"
     review_hist = run_dir / "_ui" / "review-history.json"
     review_skip = run_dir / "_ui" / "review" / "skip.json"
     if html_paths:
         waiver = ""
+        consent_text = ""
+        consent_at = ""
         if review_skip.is_file():
             try:
-                waiver = str(read_json(review_skip).get("reason") or "")
+                skip_data = read_json(review_skip)
             except Exception:  # noqa: BLE001
-                waiver = ""
-        if waiver:
-            add("审阅闸门（已记录跳过）", True, waiver, False)
+                skip_data = {}
+            waiver = str(skip_data.get("reason") or "").strip()
+            consent = skip_data.get("user_consent") or {}
+            if isinstance(consent, dict):
+                consent_text = str(consent.get("text") or "").strip()
+                consent_at = str(consent.get("at") or "").strip()
+        if waiver and consent_text:
+            add("审阅闸门（用户同意跳过）", True, f"用户原话：{consent_text}（{consent_at or '未记时间'}）", False)
+        elif waiver:
+            add("审阅闸门：跳过必须由用户明确同意", False,
+                "skip.json 只有 reason、没有 user_consent{text,at}：agent 不能替用户签字，"
+                "要跳过必须先向用户确认并原话记下来", True)
         elif not review_page.is_file():
             add("审阅闸门：报告之前出过审阅页", False,
                 "没有 _ui/review/batch-review.html", True)
         elif not review_hist.is_file():
             add("审阅闸门：审阅有落盘记录", False,
-                "审阅页已出，但没有 .reviewpatch 落盘，也没有跳过记录",
+                "审阅页已出，但没有 .reviewpatch 落盘，也没有用户同意跳过的记录",
                 True)
 
     # 6) 错题截图齐全
@@ -199,29 +226,79 @@ def main() -> int:
         add("每个错题都有答题卡截图", not missing_img, str(missing_img[:6]))
         wrongs = rep.findall("items/student/wrong")
         add("错题归因非空", all((w.get("why") or "").strip() for w in wrongs), f"{len(wrongs)} 条")
+        # 归因只剩「选C；官方D」这种对答案，等于没做学情分析：报告里最该有信息的一格
+        bare = [f"{w.get('blank')}：{(w.get('why') or '').strip()[:24]}"
+                for w in wrongs if _why_is_bare(w.get("why") or "")]
+        add("错题归因写了「错在哪」，不是只对答案", not bare,
+            ("、".join(bare[:6]) + f"（共 {len(bare)} 条）") if bare else "都写了错因")
+        # 聚类名要念得出错因：「水溶液离子平衡：稀释偏差」只是考点＋现象，学生看不出改什么
+        clusters = rep.findall("items/student/cluster")
+        generic = [c.get("name") or "" for c in clusters
+                   if re.search(r"(偏差|漏项|错位|错判|混淆|失误|不当|不全|不牢|问题)$",
+                                (c.get("name") or "").strip())]
+        add("聚类名是错因句，不是「考点＋偏差」", not generic,
+            ("这些还是套话：" + "、".join(generic[:4])) if generic else f"{len(clusters)} 条")
+        one_blank = [c for c in clusters
+                     if len([x for x in (c.get("blanks") or "").split(";") if x.strip()]) == 1]
+        if len(clusters) >= 8:
+            add("聚类没有碎到一空一卡", len(one_blank) <= len(clusters) * 0.6,
+                f"{len(one_blank)}/{len(clusters)} 个聚类只覆盖 1 个空：同一错因的错空应并进同一张卡",
+                False)
 
     # 6b) 题干配图：引用的图与表必须按 L0-L3 裁好，且 figures.json 可审计
     paper_path = run_dir / "01-paper" / "paper.xml"
+    figures_expected: list[str] = []
     if paper_path.exists():
         proot = etree.parse(str(paper_path)).getroot()
         missing_fig = []
         fig_refs: list[str] = []
+        unbound: list[str] = []
+        figure_nouns: list[str] = []
         for q in proot.findall("items/question"):
             refs = [q.get("figure") or ""]
             refs += [b.get("figure") or "" for b in q.findall("blank")]
+            q_refs: list[str] = []
             for group in refs:
                 for ref in group.split(";"):
                     ref = ref.strip()
                     if not ref:
                         continue
+                    q_refs.append(ref)
                     fig_refs.append(ref)
                     if not (run_dir / ref).exists():
                         missing_fig.append(ref)
+            # 题干/选项/设问提到「如图」「表格」却不绑 figure：报告里就会留一句「如图」
+            # 而下面是空的。宁可要求把图裁出来绑上，也不许整类证据一起蒸发。
+            body = " ".join(
+                [q.findtext("stem") or ""]
+                + [(o.text or "") for o in q.findall("option")]
+                + [(s.text or "") for s in q.findall("sub")]
+                + [(b.get("prompt") or "") for b in q.findall("blank")])
+            hits = sorted(set(FIG_HINT.findall(body)))
+            if hits and not q_refs:
+                unbound.append(f"Q{q.get('no')}（{'、'.join(hits[:3])}）")
+            elif q_refs:
+                figures_expected.append(str(q.get("no")))
+            # 学科名物（装置/电路/曲线/地图…）单独看：它们多半也依赖图，但不是「图/表」指代，
+            # 各科叫法不一样，只作回头看一眼的提示，不阻断。
+            nouns = sorted(set(FIGURE_NOUN.findall(body)))
+            if nouns and not q_refs:
+                figure_nouns.append(f"Q{q.get('no')}（{'、'.join(nouns[:3])}）")
         add("题干配图已按 L0-L3 裁好", not missing_fig, str(missing_fig[:6]))
+        add("题干提到图/表就绑了图（figure 不为空）", not unbound,
+            ("未绑图：" + "；".join(unbound[:8])) if unbound else "都绑了")
+        add("题干提到实物/图形名词时复核过图", not figure_nouns,
+            ("这些题的题干提到：" + "；".join(figure_nouns[:6])
+             + "　若原卷上有对应图，必须按 L1~L3 裁出来绑上") if figure_nouns else "无需复核",
+            False)
 
         manifest = run_dir / "01-paper" / "figures.json"
+        # 清单是「这道题有没有图」的唯一证据，0 引用也必须落盘（写成 figures: []），
+        # 否则「一张图都没引用」和「压根没核过图表」在产物里长得一模一样。
+        add("图表审计清单存在（0 引用也要有）", manifest.exists(),
+            str(manifest.relative_to(run_dir)) if manifest.exists()
+            else "缺 01-paper/figures.json：没有它无法区分「本题无图表」和「没核图表」")
         if fig_refs:
-            add("图表审计清单存在", manifest.exists(), str(manifest.relative_to(run_dir)))
             if manifest.exists():
                 try:
                     data = read_json(manifest)
@@ -297,8 +374,14 @@ def main() -> int:
                     elif allowed and hit not in allowed:
                         bad_src.append(f"{ref}: 来源图不在登记的试卷源内 {src}")
                 add("图表来源与登记的试卷源一致", not bad_src, str(bad_src[:4]))
-        else:
-            add("图表审计清单", True, "试卷未引用图表")
+        elif manifest.exists():
+            try:
+                data = read_json(manifest)
+                records = data.get("figures") or data.get("items") or []
+            except Exception:  # noqa: BLE001
+                records = []
+            add("图表审计清单自洽（无引用时 figures 为空）", not records,
+                f"paper.xml 没引用任何图，figures.json 却登记了 {len(records)} 条")
 
     # 6b2) 报告内嵌图不能整张发黑（透明底 PNG 转 JPEG 后 alpha 被丢，黑线条看不见）
     black_imgs: list[str] = []
@@ -321,6 +404,27 @@ def main() -> int:
                 if n and dark / n > 0.6:
                     black_imgs.append(f"{hp.parent.name}:{m.group(1)}")
         add("报告内嵌图没有整张发黑", not black_imgs, str(black_imgs[:6]))
+
+    # 6b3) paper.xml 绑了图，报告里就得真画出来：绑了却没渲染等于白裁
+    if figures_expected and html_paths:
+        rep0 = run_dir / "05-report" / "report.xml"
+        if rep0.exists():
+            missing_render = []
+            for st_el in etree.parse(str(rep0)).getroot().findall("items/student"):
+                need = False
+                for w in st_el.findall("wrong"):
+                    m0 = re.match(r"(\d+)", w.get("blank") or "")
+                    if m0 and m0.group(1) in figures_expected:
+                        need = True
+                        break
+                if not need:
+                    continue
+                hp = run_dir / "05-report" / str(st_el.get("id")) / "report.html"
+                if hp.exists() and "figrow" not in hp.read_text(encoding="utf-8"):
+                    missing_render.append(str(st_el.get("id")))
+            add("题干图在报告里画出来了", not missing_render,
+                ("这些学生的报告没画图：" + "、".join(missing_render[:4])) if missing_render
+                else f"涉及 Q{'、Q'.join(figures_expected[:6])}")
 
     # 6c) 精裁块必须有 grid 或 quad/angle
     bad_geom = []
@@ -827,10 +931,87 @@ def main() -> int:
                     bad_lines.append(f"{it.get('id')}:{got}>{expected}")
     add("块内行数与声明一致（无邻行）", not bad_lines, str(bad_lines[:8]))
 
+    # 6g) 题库空缺必须是用户明示的选择：不能因为「确认开工」就静默变成全程自编
+    bank_years = ws.bank_years(bank_dir) if bank_dir is not None else []
+    made_items: list[str] = []
+    for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
+        try:
+            aroot_m = etree.parse(str(ap)).getroot()
+        except Exception:  # noqa: BLE001
+            continue
+        for it in aroot_m.findall("items/item"):
+            if (it.get("variant") or "").strip().startswith("自编"):
+                made_items.append(f"{ap.parent.name}:{it.get('blank')}")
+    if made_items and not bank_years:
+        bank_mode = ""
+        for pj in (run_dir / "00-preflight.json", PROJECT_ROOT / "工作区" / "00-preflight.json"):
+            if pj.is_file():
+                try:
+                    bank_mode = str((read_json(pj).get("bank") or {}).get("mode") or "")
+                    if bank_mode:
+                        break
+                except Exception:  # noqa: BLE001
+                    continue
+        add("题库为空时自编已由用户明示", bank_mode == "self-made",
+            (f"{len(made_items)} 条自编，preflight bank.mode={bank_mode or '未登记'}；"
+             "题库为空时必须在 preflight 里用 --no-bank 记录用户同意自编"))
+
     # 7) 识别链路：优先查清单式读数；没有时才查旧横带链路
     scan = run_dir / "02-scan"
     p0_reads = sorted(scan.glob("*/read-p*.json")) if scan.exists() else []
     if p0_reads:
+        # 两遍读数一致也可能是同一个错（小数点被吃掉最常见）：按题面口径再兜一层。
+        # 口径来自 common.READING_RANGES（pH 0~14、概率 0~1、百分数 0~100 这些有明确定义的量），
+        # 不是固定某一科：某科自己的合理范围不进这个表。
+        out_of_range: list[str] = []
+        off_by_mag: list[str] = []
+        if paper_path.exists():
+            prompts: dict[str, str] = {}
+            answers: dict[str, str] = {}
+            for q in etree.parse(str(paper_path)).getroot().findall("items/question"):
+                ctx = (q.findtext("stem") or "") + " " + " ".join(
+                    (s.text or "") for s in q.findall("sub"))
+                for bl in q.findall("blank"):
+                    # 用这一空自己的设问判口径：整题的上下文会串味（同一道大题里既有 ΔH 又有
+                    # 转化率，两者都会被「百分数」规则误伤）。
+                    own = (bl.get("prompt") or "").strip()
+                    prompts[bl.get("id")] = own if own else ctx
+                    answers[bl.get("id")] = (bl.findtext("answer") or "").strip()
+            for rp in p0_reads:
+                stu = rp.parent.name
+                try:
+                    items = read_json(rp).get("items") or []
+                except Exception:  # noqa: BLE001
+                    continue
+                for it in items:
+                    txt = str(it.get("text") or "").strip()
+                    if not re.fullmatch(r"[-+]?\d+(?:\.\d+)?", txt):
+                        continue
+                    val = float(txt)
+                    bid = str(it.get("id"))
+                    ctx = prompts.get(bid, "")
+                    for name, pat, lo, hi in READING_RANGES:
+                        if val < 0 and lo >= 0:      # pH / 概率 / 百分数都不该是负数
+                            continue
+                        if pat.search(ctx) and not (lo <= val <= hi):
+                            out_of_range.append(f"{stu}:{bid}:{name}={txt}")
+                            break
+                    else:
+                        # 不在任何区间规则内的纯数值：和官方答案差一个数量级以上时提示回读
+                        # （丢小数点/多写一位的典型形态），不作阻断。
+                        ref = answers.get(bid, "")
+                        if re.fullmatch(r"[-+]?\d+(?:\.\d+)?", ref):
+                            ref_v = float(ref)
+                            if ref_v and val != ref_v:
+                                ratio = abs(val) / abs(ref_v)
+                                if ratio >= 10 or ratio <= 0.1:
+                                    off_by_mag.append(f"{stu}:{bid}:{txt}≠{ref}")
+            add("读数在题面口径内（pH、概率、百分数等）", not out_of_range,
+                ("疑似读错，回读这几空：" + "、".join(out_of_range[:6])) if out_of_range
+                else "都在范围内")
+            add("读数与答案数量级不矛盾的复核", not off_by_mag,
+                ("差一个数量级，建议回读：" + "、".join(off_by_mag[:6])) if off_by_mag
+                else "无", False)
         bad_cov, bad_keys, bad_verify, bad_parts, bad_layout = [], [], [], [], []
         for rp in p0_reads:
             stu = rp.parent.name

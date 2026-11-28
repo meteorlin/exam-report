@@ -70,6 +70,11 @@ def publish(run_dir: Path, paper_id: str) -> dict:
     paper_xml = src / "paper.xml"
     if not paper_xml.is_file():
         raise SystemExit(f"批次里没有 01-paper/paper.xml：{src}")
+    if not (src / "figures.json").is_file():
+        raise SystemExit(
+            "批次里没有 01-paper/figures.json：无论有没有引用图都要落盘"
+            "（一张图都没有就写 {\"figures\": []}），否则分不清「本题无图表」和「没核图表」，"
+            "下一个班复用的资产也会缺这份审计清单。")
     dst = ws.paper_dir(paper_id)
     dst.mkdir(parents=True, exist_ok=True)
     old = asset_meta(dst)
@@ -151,6 +156,24 @@ def copy_into_batch(run_dir: Path, paper_id: str) -> dict | None:
         s = src / name
         if s.is_dir():
             _link_tree(s, dst / name)
+    # 老资产可能没有 figures.json：paper.xml 一张图都没引用时补一份空的（等价于「已核过、无图表」），
+    # 免得老卷子复用后卡在新闸门上。引用了图却没清单的不补——那种状态本来就坏，要让闸门报出来。
+    fj = dst / "figures.json"
+    if not fj.is_file():
+        has_fig = True
+        try:
+            from lxml import etree  # 局部导入：只有这条兜底路径用得到
+            root = etree.parse(str(dst / "paper.xml")).getroot()
+            has_fig = any(
+                (x or "").strip()
+                for q in root.findall("items/question")
+                for grp in [q.get("figure") or ""]
+                + [b.get("figure") or "" for b in q.findall("blank")]
+                for x in grp.split(";"))
+        except Exception:  # noqa: BLE001
+            has_fig = True
+        if not has_fig:
+            write_json(fj, {"figures": []})
     meta = asset_meta(src)
     pin = src / "paper-inputs.json"
     return {"paper_id": paper_id, "asset": str(src),

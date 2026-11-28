@@ -675,18 +675,28 @@ def main() -> int:
     ap.add_argument("--title", default="")
     ap.add_argument("--skip", default="",
                     help="本次不做教师校对：写跳过记录与原因（报告里不留审阅环节时用）")
+    ap.add_argument("--skip-consent", default="",
+                    help="用户同意跳过的原话；没有它 verify_pack 的审阅闸门不放行")
     args = ap.parse_args()
 
     run_dir = find_batch_dir(args.batch)
     if args.skip:
-        # 跳过校对必须有记录：报告生成前没有审阅页与补丁时，verify_pack 会查这份记录
+        # 跳过校对必须有记录：报告生成前没有审阅页与补丁时，verify_pack 会查这份记录。
+        # 记录里必须带用户原话——agent 自己写的 reason 不算数，闸门只认 user_consent。
+        if not args.skip_consent.strip():
+            print("[未记录] 跳过错校要有用户本人的话：加 --skip-consent \"<用户原话>\"。\n"
+                  "  「确认开始分析」只是确认输入清单，不等于同意不校对。", file=sys.stderr)
+            return 2
         d = run_dir / "_ui" / "review"
         d.mkdir(parents=True, exist_ok=True)
         payload = {"skipped": True, "reason": args.skip.strip(),
+                   "user_consent": {"text": args.skip_consent.strip(),
+                                    "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")},
                    "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
         (d / "skip.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2),
                                      encoding="utf-8")
-        print(f"[跳过校对] {args.skip.strip()} → {d / 'skip.json'}")
+        print(f"[跳过校对] {args.skip.strip()}（用户原话：{args.skip_consent.strip()}）"
+              f" → {d / 'skip.json'}")
         return 0
     if not (run_dir / "03-score" / "scores.json").is_file():
         print(f"[失败] 还没有判分汇总：先跑 score.py --batch {run_dir}"

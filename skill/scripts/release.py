@@ -1,8 +1,8 @@
 """准出：按学生汇总审阅历史，写 recheck 清单，并归档上一版报告。
 
 用法：
-  python release.py --run runs/<ts> --check
-  python release.py --run runs/<ts> --write [--students 李淼,王昕]
+  python release.py --batch 工作区/批次/<卷面标识> --check
+  python release.py --batch 工作区/批次/<卷面标识> --write [--students 李淼,王昕]
 
 审阅页是逐字段编辑，落盘即生效，因此这里不再有“未解决评论”的阻断；
 清单列出这一轮改过哪些空、改前改后是什么，作为准出与日后 recheck 的凭证。
@@ -22,7 +22,7 @@ from bootstrap import ensure as _ensure_runtime  # noqa: E402
 _ensure_runtime()
 
 import review_store as rs  # noqa: E402
-from common import find_run_dir, now_iso, sha256_file, stamp, write_json  # noqa: E402
+from common import find_batch_dir, now_iso, sha256_file, stamp, write_json  # noqa: E402
 
 FIELD_CN = {"text": "学生作答", "got": "得分", "cause": "错因"}
 
@@ -58,7 +58,7 @@ def render_md(rows: list[dict], run_name: str, students: list[str]) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--students", default="")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--write", action="store_true")
@@ -67,7 +67,7 @@ def main() -> int:
         print("必须且只能指定 --check 或 --write", file=sys.stderr)
         return 2
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     hist = rs.load_history(run_dir)
     wanted = [s.strip() for s in args.students.split(",") if s.strip()]
     rows = collect(run_dir, wanted)

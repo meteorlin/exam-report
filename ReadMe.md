@@ -12,13 +12,13 @@
    1. 识别提醒：哪些空识别不可靠、需要人工核对，逐条列位置与原因。
    2. 结论：总分、按题号热力图、问题聚类表（问题描述、涉及题号、可提分）。
    3. 逐问题拆解：错题归因（学生作答、标准答案、为什么错、答题卡截图）、同类题训练、训练答案与过程。
-4. 中间产物：`paper.xml`、逐空读数、覆盖对账、判分、归因、报告 XML；全部可丢弃、可重建。
+4. 中间产物：`paper.xml`、逐空读数、覆盖对账、判分、归因、报告 XML；全部可丢弃、可重建。工作区里有两类东西不可丢弃：`题库/` 是跨年积累的题目资产，`知识点/` 是跨批次积累的考点与错因索引。
 5. 全程本地、纯 CPU。版面与 OCR 用 MinerU 的 ONNX 模型；文本理解与判分用主模型。
 
 ## 二、全局约束
 
 1. 遵守工作目录的 `AGENT.md`；它只读，不编辑、不删除。
-2. `data/` 只读；`runs/` 下每轮新建时间戳目录，不复用旧产物。
+2. `data/`、`skill/` 只读；`工作区/` 是固定产物目录，题库、知识点、批次都在里面。一份卷子一个批次，批次目录按卷面标识命名，不带时间戳；同一份卷子再交一批学生就并进同一个批次。
 3. 名为「Agent不允许读取」的目录不读、不写、不列，脚本里也不出现该路径。
 4. 识别只写图上看得见的内容；识别环节不读答案文件，不按答案补全。
 5. 答题卡不做固定 bbox，不做跨学生槽位表，不假设某个空在固定位置。模型不参与题目定位，也不输出坐标。
@@ -138,7 +138,7 @@
 4. 可改字段：`stem`、`option`、`sub`、`answer`、`rule`、`caption`（图注）、`figure`（换图按 SHA-256 校验并走 `media/`）。
 5. “待提交”实时列 diff，图标角标显示条数；导出 `.bankpatch`（JSON，可再打成 zip）后页面锁定。
 6. 落盘走 `apply_bank_patch.py`：校验格式与 `edit_id`、三方合并（`base_fingerprint` + 旧值）、备份、跑 `validate_xml.py` 与 `bank_check.py`，任一步失败整份回滚。
-7. 题库在 `runs/<ts>/bank`，改完会让该批次的 `freeze.json` 失效，交付前必须重新冻结。
+7. 题库在 `工作区/题库`，不在批次目录里；改题库不影响已有批次的冻结。已交付批次的报告要跟着改，得重跑 04 归因与 05 渲染，再重新冻结那一批。
 
 ### 3.11 批次审阅与重判
 
@@ -197,7 +197,7 @@
 4. Layout 区域可能误报或漏报；`crosscheck.ok=false` 先修 OCR 题号行/题块边界，确认是 Layout 误报也要留记录，不能直接把 false 改成 true。
 5. 抽题侧仍是 01 的现有流程；题树、小问结构、paper v2 是 P2。
 6. 单学生没有第二份冗余，空答判断靠清单与两遍读数；存疑就停。
-7. `runs/20261112-0100-2025广东化学` 是改造前的 run，冻结与旧链路产物不能当新链路的通过结论；改造后需要按新链路重跑一遍。
+7. 改造前的 `runs/<时间戳>` 目录已废弃：它的冻结与产物不能当新链路的通过结论，要按工作区结构重跑一遍。
 8. 真实模型两遍读数还没有在脚本里自动派发；`read_store.py` 只负责校验与落库。
 9. 选择题没有逐题坐标，审阅页的答题卡不框选择题区域；要框得先在解析阶段补每行的 y 范围。
 10. 审阅页不提供参考答案与错因入口；这两样影响全批，改它们要走题库编辑或重跑 04。
@@ -206,27 +206,36 @@
 ## 七、目录与产物
 
 ```text
-skill/                          跨轮资产：SKILL.md、workflow、prompts、schema、scripts
+skill/                          跨资产：SKILL.md、workflow、prompts、schema、scripts，只读
 .exam-layout/mineru/            部署目录：venv、Layout 权重、OCR 权重、config.json
 data/                           输入，只读
-runs/<时间戳>-<卷面标识>/
-  00-run.log
-  01-paper/paper.xml、figures/、figures.json
-  02-scan/<姓名>/
-    layout-p<页>/regions.json
-    ocr-p<页>/ocr.json、ocr-overlay.png
-    blocks-p<页>/checklist-p<页>.json、blocks.json、blocks/q<题号>.png
-    read-p<页>.json、coverage-p<页>.json、parts.json
-    transcribe-section-*.xml、verify/page*.xml
-  work/read-<姓名>-p<页>.json、-pass2.json
-  03-score/<姓名>/score.xml、scores.json
-  04-analysis/<姓名>/analysis.xml
-  05-report/report.xml、report.html
-  06-review/freeze.json、packet.md、review-*.md
-  _ui/
-    bank-view.html、bank-editor.html、state.json
-    review/batch-review.html、review-history.json
-    release/recheck-r<轮>.json、archive/
+工作区/                         固定产物目录，跨批次长期保留（EXAM_WORKSPACE 可改）
+  workspace.json                工作区登记
+  索引.md、index.json            卷面、批次、学生与报告的一览（workspace_index.py 生成）
+  00-preflight.json             本次执行的确认清单（pending / confirmed）
+  题库/<年份>/                   抽取出来的题目：paper.xml、figures.json、source.json、figures/
+  知识点/
+    考点枚举表.csv               知识点本体：编号、名称、上级考点、首次出现的试卷、备注
+    知识点.md                    由表生成的知识点树
+    统计.md                      跨批次失分与典型错因（可重建）
+  试卷/<卷面标识>/               卷面资产：paper.xml、figures/、页图、asset.json（跨班复用）
+  批次/<卷面标识>[__<班级>]/      一次考试 × 一个班
+    00-preflight.json、00-manifest.json、00-workspace.json、00-env.json、00-run.log
+    01-paper/paper.xml、figures/、figures.json、inputs.json
+    02-scan/<姓名>/
+      layout-p<页>/regions.json
+      ocr-p<页>/ocr.json、ocr-overlay.png
+      blocks-p<页>/checklist-p<页>.json、blocks.json、blocks/q<题号>.png
+      read-p<页>.json、coverage-p<页>.json、parts.json
+      transcribe-section-*.xml、verify/page*.xml
+    work/read-<姓名>-p<页>.json、-pass2.json
+    03-score/<姓名>/score.xml、scores.json
+    04-analysis/<姓名>/analysis.xml
+    05-report/report.xml、report.html
+    06-review/freeze.json、packet.md、review-*.md
+    _ui/
+      review/batch-review.html、review-history.json
+      release/recheck-r<轮>.json、archive/
 ```
 
 ## 八、历史方案（已废弃）
@@ -250,10 +259,13 @@ runs/<时间戳>-<卷面标识>/
 | 环节 | 状态 |
 | --- | --- |
 | 版面引擎与 OCR 部署 | 已部署，两个 `--check` 退出码 0 |
-| 试卷结构化 01 | 有旧 run 产物；抽题侧未按 P2 改造 |
+| 执行前确认 | `preflight.py` 已实现：七项清单（含卷面资产能否复用）、pending/confirmed 两态、`ingest.py` 闸门 |
+| 工作区（题库、知识点、试卷、批次） | 固定目录；卷面单独成资产、跨班复用；批次按 `<卷面标识>[__<班级>]` 命名；`00-manifest.json` 记本批用的卷面哈希、题库与考点表；`workspace_index.py` 出一页索引 |
+| 知识点 | `知识点/考点枚举表.csv` 为体（74 个考点、11 个板块，恢复自 dadca73 删除的那份表）；`knowledge.py --sync/--build/--check/--add-missing` 生成知识点树与跨批次统计 |
+| 试卷结构化 01 | 有旧目录产物；抽题侧未按 P2 改造 |
 | 答题卡 02 清单式读数 | 脚本已实现并回归；真实模型两遍读数待按新链路重跑 |
 | 判分 03 / 归因 04 / 报告 05 | 沿用现有脚本；P0 分支已接 |
-| 冻结 06 / 评审 07 | 沿用现有；旧 run 冻结不适用于新链路 |
+| 冻结 06 / 评审 07 | 沿用现有；旧 runs/ 目录的冻结不适用于新链路 |
 | 题库浏览与编辑页 | 已实现；补丁校验、落盘、闸门与回滚已回归 |
 | 批次审阅页 | 已实现；老师只改转录，分数与归因由 agent 重判重写 |
 | 交付打包 | 每人一份 HTML；暂无 zip 打包脚本 |
@@ -271,31 +283,43 @@ python skill/scripts/layout_setup.py --check
 python skill/scripts/ocr_setup.py --check
 ```
 
-3. 单页答题卡识别：
+3. 每次任务先确认（不可跳过）：
 
 ```bash
-python skill/scripts/page_layout.py detect --image <页图> --out 02-scan/<学生>/layout-p1 --page 1
-python skill/scripts/ocr_page.py --image <页图> --out 02-scan/<学生>/ocr-p1 --page 1
-python skill/scripts/page_blocks.py --run runs/<ts> --student <学生> --page 1 \
-  --image <页图> --ocr 02-scan/<学生>/ocr-p1/ocr.json \
-  --regions 02-scan/<学生>/layout-p1/regions.json \
-  --paper 01-paper/paper.xml --out 02-scan/<学生>/blocks-p1
-python skill/scripts/read_store.py --run runs/<ts> --student <学生> --page 1 \
+python skill/scripts/preflight.py --paper <试卷> --answers <答案> --scan <答题卡目录>
+# 退出码 3：把清单给用户逐项确认，改参数再跑，确认后加 --confirm
+```
+
+清单覆盖版面引擎与 OCR 是否就绪、工作区位置、试卷与答案、学生答题卡与人数、题库位置与年份、批次名、卷面资产七项。
+
+4. 单页答题卡识别：
+
+```bash
+python skill/scripts/page_layout.py detect --image <页图> --out 工作区/批次/<卷面标识>/02-scan/<学生>/layout-p1 --page 1
+python skill/scripts/ocr_page.py --image <页图> --out 工作区/批次/<卷面标识>/02-scan/<学生>/ocr-p1 --page 1
+python skill/scripts/page_blocks.py --batch 工作区/批次/<卷面标识> --student <学生> --page 1 \
+  --image <页图> --ocr 工作区/批次/<卷面标识>/02-scan/<学生>/ocr-p1/ocr.json \
+  --regions 工作区/批次/<卷面标识>/02-scan/<学生>/layout-p1/regions.json \
+  --paper 工作区/批次/<卷面标识>/01-paper/paper.xml \
+  --out 工作区/批次/<卷面标识>/02-scan/<学生>/blocks-p1
+python skill/scripts/read_store.py --batch 工作区/批次/<卷面标识> --student <学生> --page 1 \
   --read work/read-<学生>-p1.json --read2 work/read-<学生>-p1-pass2.json \
   --checklist 02-scan/<学生>/blocks-p1/checklist-p1.json \
   --blocks 02-scan/<学生>/blocks-p1
 ```
 
-4. 题库浏览/编辑与批次审阅（旁路，随时可开）：
+5. 题库浏览/编辑与批次审阅（旁路，随时可开）：
 
 ```bash
-python skill/scripts/bank_ui.py --bank runs/<ts>/bank                       # 浏览页
-python skill/scripts/bank_ui.py --bank runs/<ts>/bank --mode edit --filter year=2025
-python skill/scripts/review_ui.py --run runs/<ts>
-python skill/scripts/apply_review_patch.py --run runs/<ts> --patch x.reviewpatch --check
-python skill/scripts/apply_review_patch.py --run runs/<ts> --patch x.reviewpatch --write
+python skill/scripts/bank_ui.py --bank 工作区/题库                       # 浏览页
+python skill/scripts/bank_ui.py --bank 工作区/题库 --mode edit --filter year=2025
+python skill/scripts/review_ui.py --batch 工作区/批次/<卷面标识>
+python skill/scripts/apply_review_patch.py --batch 工作区/批次/<卷面标识> --patch x.reviewpatch --check
+python skill/scripts/apply_review_patch.py --batch 工作区/批次/<卷面标识> --patch x.reviewpatch --write
 ```
 
-5. 交付前：`score.py` → `report_lint.py` → `release.py --write` → `freeze_check.py` → `verify_pack.py`（结论必须“通过”）。
+6. 交付前：`knowledge.py --build` → `workspace_index.py --build` → `score.py` → `report_lint.py` → `release.py --write` → `freeze_check.py` → `verify_pack.py`（结论必须“通过”）。
 
-6. 全流程仍按 `skill/workflow/README.md` 的 0 到 7 串行；每个阶段过闸门再进下一步。
+7. 换一个班：`preflight.py --batch <卷面标识>__<班级>` 确认复用后跑 `ingest.py`，卷面与答案沿用资产，从 02 开始即可；`paper_asset.py --publish` 只在该卷面结构改动后重跑。
+
+8. 全流程仍按 `skill/workflow/README.md` 的 0 到 7 串行；每个阶段过闸门再进下一步。

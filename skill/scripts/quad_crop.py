@@ -2,14 +2,20 @@
 
 用法：
   python quad_crop.py --image <page.jpg> --quad "x1 y1 x2 y2 x3 y3 x4 y4" \
-    --out runs/<ts>/work/block.png [--width W --height H]
+    --out 工作区/批次/<卷面标识>/work/block.png [--width W --height H]
 
 quad 顺序：左上、右上、右下、左下，原图像素。输出矩形默认取四边形最长边。
 """
 from __future__ import annotations
+import sys
 
 import argparse
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 import numpy as np
 from PIL import Image

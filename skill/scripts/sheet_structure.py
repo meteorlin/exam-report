@@ -1,4 +1,4 @@
-"""把模型对横带拼图的读数落成逐空块、裁剪图与三段 XML。
+﻿"""把模型对横带拼图的读数落成逐空块、裁剪图与三段 XML。
 
 模型只读 `page-layout` 产出的 `bands-sheet.png`，输出 `read.json`（空号 → 横带号 + 文本），
 不写任何像素坐标；本脚本按横带四至算框、裁图、写 XML。
@@ -6,8 +6,8 @@
 用法：
 
 ```bash
-python skill/scripts/sheet_structure.py --run runs/<ts> --student <学生> --page 2 \
-  --read runs/<ts>/work/read-<学生>-p2.json
+python skill/scripts/sheet_structure.py --batch 工作区/批次/<卷面标识> --student <学生> --page 2 \
+  --read 工作区/批次/<卷面标识>/work/read-<学生>-p2.json
 ```
 
 `read.json` 格式：
@@ -68,11 +68,15 @@ def _ensure_deps() -> None:
 
 _ensure_deps()
 
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
+
 from lxml import etree  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont, ImageOps  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import find_run_dir, log  # noqa: E402
+from common import find_batch_dir, log  # noqa: E402
 
 CIRCLED = {"①": "1", "②": "2", "③": "3", "④": "4", "⑤": "5",
            "⑥": "6", "⑦": "7", "⑧": "8", "⑨": "9", "⑩": "10"}
@@ -333,7 +337,7 @@ def make_sheet(img: Image.Image, items: list[dict], out_path: Path, scale: float
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", required=True)
+    ap.add_argument("--batch", "--run", dest="batch", default="", help="批次目录或批次名；不给就用工作区里唯一的批次")
     ap.add_argument("--student", required=True)
     ap.add_argument("--page", type=int, required=True)
     ap.add_argument("--read", required=True)
@@ -346,7 +350,7 @@ def main() -> int:
     args = ap.parse_args()
 
     t0 = time.perf_counter()
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     layout_dir, layout = load_layout(run_dir, args.student, args.page)
     read_path = Path(args.read)
     if not read_path.is_absolute():

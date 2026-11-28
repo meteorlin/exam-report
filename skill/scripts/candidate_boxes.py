@@ -4,10 +4,16 @@
   python candidate_boxes.py --image <page.jpg> --layout work/layout-p2.json --out work/candidates-p2.png
 """
 from __future__ import annotations
+import sys
 
 import argparse
 import json
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 

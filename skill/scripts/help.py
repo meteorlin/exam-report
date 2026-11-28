@@ -2,7 +2,7 @@
 """help：一张「你可以问 / 你会得到」的表，用户一眼看完。
 
 默认只打这张表。要给 agent 用的运行态信息（依赖是否就绪、各路径）在 --check；
-完整 16 项能力在 --full；单项 --cap N；机器读 --json；表格版 --markdown。
+完整 18 项能力在 --full；单项 --cap N；机器读 --json；表格版 --markdown。
 只读、只用标准库，冻结后也能跑。
 """
 from __future__ import annotations
@@ -17,28 +17,32 @@ from pathlib import Path
 SKILL_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import workspace as ws  # noqa: E402  仅标准库
 import layout_paths as lp  # noqa: E402  仅标准库
 
 # 用户按什么顺序用（默认 help 先讲这个，再给表）
 FLOW = [
+    ("执行前确认", "第一个动作：引擎与 OCR、工作区、试卷与答案、答题卡、题库、批次名、卷面资产，逐项确认"),
     ("环境准备", "首次安装版面检测与 OCR 依赖，约 250MB；完成后给出就绪状态"),
     ("题库建设", "提供历年真题建立题库，并生成题库浏览页供核对"),
-    ("学情报告", "提供试卷与答题卡；先生成批次审阅页校对识别，确认后生成报告"),
-    ("后续批次", "新增真题或答题卡批次独立进行；历史批次不覆盖"),
+    ("学情报告", "复用卷面资产，生成批次审阅页校对识别，确认后出报告，并把失分并进知识点"),
+    ("后续批次", "同一份卷子换班直接复用卷面，历史批次不覆盖"),
 ]
 
-# 用户最常问的 7 句 + 能拿到什么（默认 help 就这张表）
+# 用户最常问的 9 句 + 能拿到什么（默认 help 就这张表）
 ASK = [
     ("依赖是否已安装完成？", "执行检查并报告就绪状态；未就绪给出安装步骤"),
-    ("题库与报告的位置？可否查看？", "给出路径；报告、审阅页、题库页可直接打开"),
-    ("升级是否影响已有题库与报告？", "不影响产物；旧报告不保证兼容，建议先备份"),
-    ("分析本次考试并生成学情报告", "先生成批次审阅页校对识别；确认后生成每人报告"),
+    ("第一次执行前要确认什么？", "给出七项清单：引擎与 OCR、工作区、试卷与答案、答题卡、题库、批次名、卷面资产"),
+    ("题库与报告的位置？可否查看？", "给出工作区、题库、知识点与各批次路径；页面可直接打开"),
+    ("升级是否影响已有题库与报告？", "不影响产物；旧报告不保证兼容，建议先备份工作区"),
+    ("分析本次考试并生成学情报告", "先确认输入，再生成批次审阅页校对识别；确认后生成每人报告"),
     ("查看题库或生成题库审阅页", "生成可逐题展开的浏览页；修改时生成编辑页"),
     ("仅生成指定学生的报告", "仅输出指定学生的报告或审阅页"),
     ("修改题库或报告", "识别结果经审阅页批量校对；判分与归因由描述修改点调整"),
+    ("知识点索引在哪、怎么更新？", "工作区/知识点/ 下的索引与各板块摘要；批次做完后重建"),
 ]
 
-# ---------------------------------------------------------------- 16 项能力（--full 用）
+# ---------------------------------------------------------------- 18 项能力（--full 用）
 CAPABILITIES = [
     {
         "group": "出报告",
@@ -49,7 +53,7 @@ CAPABILITIES = [
         "says": ["把这份卷子和这两个学生的答题卡做成每人一份学情报告",
                  "2025 广东化学，答题卡在 data/答题情况/2025，出报告",
                  "给我李淼和王昕的学情报告，要能直接发给家长"],
-        "edge": "一轮一份卷子；换输入要新建 run；采分点按题面估值，不是官方评分细则。",
+        "edge": "一份卷子一个批次；换卷子就换批次名；采分点按题面估值，不是官方评分细则。",
     },
     {
         "group": "出报告",
@@ -85,7 +89,7 @@ CAPABILITIES = [
         "group": "题库",
         "key": "bank",
         "name": "跨年题库入库 + 按考点选题",
-        "gives": "题库/<年份>/paper.xml、figures.json、source.json；逐年覆盖检查；配题优先取同考点同题型原题。",
+        "gives": "工作区/题库/<年份>/paper.xml、figures.json、source.json；逐年覆盖检查；配题优先取同考点同题型原题。",
         "says": ["把这四年的广东化学真题收进题库，一年一册",
                  "检查题库有没有覆盖 2022–2025，缺哪年直接说",
                  "配题优先用题库里的原题，同考点同题型"],
@@ -161,6 +165,26 @@ CAPABILITIES = [
     },
     {
         "group": "运行方式",
+        "key": "preflight",
+        "name": "执行前确认（第一次跑之前先对一遍）",
+        "gives": "一张确认清单：版面引擎与 OCR 是否就绪、工作区位置、试卷与答案、学生答题卡与人数、题库位置与年份、批次名、卷面资产能否复用；确认后写进 工作区/00-preflight.json。",
+        "says": ["第一次用，先把环境和工作区、题库、答题卡位置对一遍",
+                 "这批活开始之前，我要确认它用的是哪份卷子、哪些学生",
+                 "工作区换个位置，题库也换一个"],
+        "edge": "未经确认不建批次、不跑识别；未就绪时只能先部署或先做纯文本建库。",
+    },
+    {
+        "group": "运行方式",
+        "key": "knowledge",
+        "name": "知识点（考点枚举表 + 跨批次统计）",
+        "gives": "工作区/知识点/考点枚举表.csv 是知识点本体；knowledge.py --build 另出知识点树 知识点.md 与跨批次统计 统计.md，说明哪些考点考过什么、这批学生丢了多少分。",
+        "says": ["把这些题按考点和知识板块理一理",
+                 "看看这几年这个考点考过什么、学生错在哪",
+                 "知识点索引重建一下"],
+        "edge": "只读题库与批次产物，不写回批次；考点表没给时按考点名自成一类。",
+    },
+    {
+        "group": "运行方式",
         "key": "setup",
         "name": "首次部署版面与 OCR",
         "gives": "项目根 .exam-layout/mineru/ 的 venv、Layout 权重、OCR 权重；两个 --check 都退出 0 才算就绪。",
@@ -211,17 +235,9 @@ NOT_SUPPORTED = [
 # ---------------------------------------------------------------- 运行态（--check / --json）
 def project_root() -> Path:
     for p in (SKILL_DIR, *SKILL_DIR.parents):
-        if (p / "data").is_dir() or (p / "runs").is_dir() or (p / ".git").exists():
+        if (p / "data").is_dir() or (p / ws.WORKSPACE_NAME).is_dir() or (p / ".git").exists():
             return p
     return SKILL_DIR.parent
-
-
-def latest_run(root: Path) -> Path | None:
-    runs = root / "runs"
-    if not runs.is_dir():
-        return None
-    cands = sorted(p for p in runs.iterdir() if p.is_dir() and p.name[:8].isdigit())
-    return cands[-1] if cands else None
 
 
 def readiness() -> dict:
@@ -244,19 +260,17 @@ def readiness() -> dict:
     return out
 
 
-def find_bank(root: Path, run: Path | None) -> Path | None:
-    for cand in (os.environ.get("EXAM_BANK"), root / "题库", (run / "bank") if run else None):
-        if cand and Path(cand).is_dir():
-            return Path(cand)
-    return None
+def find_bank(run: Path | None) -> Path | None:
+    return ws.resolve_bank(None)
 
 
-def find_topics(root: Path, run: Path | None) -> Path | None:
+def find_topics(run: Path | None) -> Path | None:
     try:
         from common import resolve_topics
         return resolve_topics(None, run)
     except Exception:  # noqa: BLE001
-        for cand in ((run / "00-topics.json") if run else None, root / "考点枚举表.csv"):
+        for cand in ((run / "00-topics.json") if run else None,
+                     ws.root() / "考点枚举表.csv", ws.PROJECT_ROOT / "考点枚举表.csv"):
             if cand and Path(cand).is_file():
                 return Path(cand)
         return None
@@ -311,13 +325,17 @@ def print_table() -> None:
 def print_check(root: Path, run: Path | None) -> None:
     ready = readiness()
     bits = run_bits(run)
-    bank = find_bank(root, run)
+    bank = find_bank(run)
+    topics = find_topics(run)
     print("依赖：" + ("版面引擎 就绪，" if ready["layout"] else f"版面引擎 未就绪（{ready['layout_why']}），")
           + ("OCR 就绪" if ready["ocr"] else f"OCR 未就绪（{ready['ocr_why']}）"))
-    print(f"路径：依赖 {show(lp.home(), root)}；题库 {show(bank, root) if bank else '未提供'}；"
-          f"数据 {show(root / 'data', root)}；考点表 {show(find_topics(root, run), root) if find_topics(root, run) else '未提供'}")
-    if run:
-        print(f"最近一轮：{show(run, root)}；报告 {len(bits['reports'])} 份；"
+    print(f"路径：工作区 {show(ws.root(), root)}；依赖 {show(lp.home(), root)}；"
+          f"题库 {show(bank, root) if bank else '未建'}；考点表 {show(topics, root) if topics else '未提供'}；"
+          f"卷面 {len(ws.list_papers())} 份；索引 {'有' if ws.index_path().is_file() else '未建'}")
+    batch = ws.latest_batch()
+    if batch:
+        bits = run_bits(run or batch)
+        print(f"最近批次：{show(batch, root)}；报告 {len(bits['reports'])} 份；"
               f"审阅页 {'已出' if bits['review'] and bits['review'].exists() else '未出'}")
 
 
@@ -363,10 +381,11 @@ def print_markdown() -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="一张「你可以问 / 你会得到」的表")
-    ap.add_argument("--run", default="", help="运行目录；不给就取 runs/ 下最新一个")
+    ap.add_argument("--batch", "--run", dest="batch", default="",
+                    help="批次目录；不给就取工作区里最近的批次")
     ap.add_argument("--check", action="store_true", help="依赖就绪状态与路径（给 agent 回答用）")
     ap.add_argument("--cap", default="", help="只看一项能力：编号（如 3）或 key（如 cause）")
-    ap.add_argument("--full", action="store_true", help="16 项能力全量清单")
+    ap.add_argument("--full", action="store_true", help="18 项能力全量清单")
     ap.add_argument("--markdown", action="store_true", help="表格版")
     ap.add_argument("--json", action="store_true", help="机器可读")
     args = ap.parse_args()
@@ -389,15 +408,19 @@ def main() -> int:
         return 2
 
     run = None
-    if args.run:
-        run = Path(args.run)
+    if args.batch:
+        run = Path(args.batch)
         if not run.is_absolute():
-            run = (Path.cwd() / run) if (Path.cwd() / run).exists() else (root / run)
+            for cand in (Path.cwd() / run, root / run, ws.batches_dir() / run,
+                         ws.batches_dir() / ws.slug(args.batch)):
+                if cand.is_dir():
+                    run = cand
+                    break
         if not run.is_dir():
-            print(f"[help] 找不到运行目录：{run}", file=sys.stderr)
+            print(f"[help] 找不到批次目录：{run}", file=sys.stderr)
             return 2
     else:
-        run = latest_run(root)
+        run = ws.latest_batch()
 
     if args.check:
         print_check(root, run)
@@ -410,13 +433,17 @@ def main() -> int:
             "skill": "exam-report",
             "skill_dir": str(SKILL_DIR),
             "project_root": str(root),
-            "run": str(run) if run else "",
+            "workspace": str(ws.root()),
+            "batch": str(run) if run else "",
             "ask": [{"question": q, "you_get": a} for q, a in ASK],
             "ready": ready,
             "paths": {
+                "workspace": str(ws.root()),
+                "bank": str(find_bank(run) or ""),
+                "knowledge": str(ws.knowledge_dir()),
+                "batches": [str(p) for p in ws.list_batches()],
                 "layout_home": str(lp.home()),
-                "bank": str(find_bank(root, run) or ""),
-                "topics": str(find_topics(root, run) or ""),
+                "topics": str(find_topics(run) or ""),
                 "data": str(root / "data"),
                 "reports": [{"student": n, "path": str(p)} for n, p in bits["reports"]],
                 "review_page": str(bits["review"]) if bits["review"] and bits["review"].exists() else "",

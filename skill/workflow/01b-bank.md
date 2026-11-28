@@ -1,24 +1,26 @@
 # 01b 题库（四册）
 
-题库每一年一册：`<题库>/<年份>/paper.xml`（v2）+ `figures/`（题图）+ `figures/answers/`（答案图）
+题库每一年一册：`工作区/题库/<年份>/paper.xml`（v2）+ `figures/`（题图）+ `figures/answers/`（答案图）
 + `figures.json` + `source.json`。结构、每空答案、空与小问的对应，全部由**模型读文本**产出，
-见 `prompts/01b-paper.md`；脚本只做抽取与校验。
+见 `prompts/01b-paper.md`；脚本只做抽取与校验。题库是工作区里跨批次长期保留的资产，建库不依赖任何批次；
+`--bank` 不给时就是 `工作区/题库`，换位置用 `--bank` 或 `EXAM_BANK`。
 
 ```bash
 # 1) 抽文本 + 导出图片（WMF/EMF 自动转 PNG；两张图分两个目录，互不覆盖）
-python skill/scripts/extract_paper_text.py --source <卷子.docx> --out work/<年>-text.txt \
-    --fig-dir 题库/<年>/figures/answers --question-source docx
+#    中间文本放题库下的 .work/：以点开头，不进指纹、不算题库内容
+python skill/scripts/extract_paper_text.py --source <卷子.docx> --out 工作区/题库/.work/<年>-text.txt \
+    --fig-dir 工作区/题库/<年>/figures/answers --question-source docx
 
-# 2) 模型据文本写 题库/<年>/paper.xml（答案图引用 figures/answers/<文件>）
+# 2) 模型据文本写 工作区/题库/<年>/paper.xml（答案图引用 figures/answers/<文件>）
 
 # 3) 校验与绑图
-python skill/scripts/validate_xml.py --schema paper --file 题库/<年>/paper.xml
-python skill/scripts/bank_figures.py --bank 题库 --source-dir <真题目录>   # 只写 figures/，不动 figures/answers/
-python skill/scripts/bank_captions.py --bank 题库 --list work/caption-todo.txt
-python skill/scripts/bank_captions.py --bank 题库 --apply captions.json   # 模型写好的 caption
+python skill/scripts/validate_xml.py --schema paper --file 工作区/题库/<年>/paper.xml
+python skill/scripts/bank_figures.py --bank 工作区/题库 --source-dir <真题目录>   # 只写 figures/，不动 figures/answers/
+python skill/scripts/bank_captions.py --bank 工作区/题库 --list 工作区/题库/.work/caption-todo.txt
+python skill/scripts/bank_captions.py --bank 工作区/题库 --apply captions.json   # 模型写好的 caption
 
 # 4) 闸门；只交了一部分年份就用 --years 限定，避免覆盖检查误报
-python skill/scripts/bank_check.py --bank 题库 --source-dir <真题目录> --years 2025
+python skill/scripts/bank_check.py --bank 工作区/题库 --source-dir <真题目录> --years 2025
 ```
 
 ## 题目区取哪个源
@@ -31,22 +33,22 @@ python skill/scripts/bank_check.py --bank 题库 --source-dir <真题目录> --y
 
 ## 图属于哪一问
 
-ank_figures.py 按图在卷面出现的位置记 sub（图片落在两个 （n） 之间就属于第 n 问；
+bank_figures.py 按图在卷面出现的位置记 sub（图片落在两个 （n） 之间就属于第 n 问；
 落在第一个小问之前属于题干），并给多小问的题写 sub@figure。
-ank_check.py 的 P0 会查：
+bank_check.py 的 P0 会查：
 
 - 多小问的题，图必须能落到某一问，或题干本身在说图/工艺/操作/下列；
 - 落到的小问文字里要能看出它在说图（图/表/装置/曲线/流程/示意/操作/下列/如下/工艺/设备）；
-- 都对不上就阻断，确属特殊情况在 source.json 的 igure_sub_waivers 登记文件与理由。
+- 都对不上就阻断，确属特殊情况在 source.json 的 figure_sub_waivers 登记文件与理由。
 
-ank_figures.py 默认不收 VML/OLE 图（公式对象多是 VML，收进来会把公式碎片当配图）；
+bank_figures.py 默认不收 VML/OLE 图（公式对象多是 VML，收进来会把公式碎片当配图）；
 确实有真题图只以 VML 存在时加 --include-vml，再人工核一遍。
 
 ## 并发
 
 四册（2022–2025）互相独立，**按年并行**：每册只写自己目录下的 `paper.xml`/`figures.json`/`source.json`，
 不得碰别的册，也不得改 `01-paper/`。发满后记一行：
-`python skill/scripts/log_parallel.py --run <run> --stage 01b --units 4 --agents 4 --note "按年"`。
+`python skill/scripts/log_parallel.py --batch <run> --stage 01b --units 4 --agents 4 --note "按年"`。
 合并后只执行一次 `bank_check.py`。
 
 ## 硬规矩

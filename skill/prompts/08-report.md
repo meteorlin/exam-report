@@ -20,4 +20,4 @@
 
 ## 验收
 
-`python scripts/render_report.py --run runs/<ts>` 的一致性检查全过：总分、热力图、聚类三处同源，总分 + 可提分 = 满分。
+`python scripts/render_report.py --batch 工作区/批次/<卷面标识>` 的一致性检查全过：总分、热力图、聚类三处同源，总分 + 可提分 = 满分。

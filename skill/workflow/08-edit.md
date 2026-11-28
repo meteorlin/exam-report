@@ -9,18 +9,18 @@
 出只读浏览页：
 
 ```bash
-python skill/scripts/bank_ui.py --bank runs/<ts>/bank
-python skill/scripts/bank_ui.py --bank runs/<ts>/bank --filter "topic=T03,year=2025"
+python skill/scripts/bank_ui.py --bank 工作区/题库
+python skill/scripts/bank_ui.py --bank 工作区/题库 --filter "topic=T03,year=2025"
 ```
 
 出编辑页：
 
 ```bash
-python skill/scripts/bank_ui.py --bank runs/<ts>/bank --mode edit
-python skill/scripts/bank_ui.py --bank runs/<ts>/bank --mode edit --filter "year=2025"
+python skill/scripts/bank_ui.py --bank 工作区/题库 --mode edit
+python skill/scripts/bank_ui.py --bank 工作区/题库 --mode edit --filter "year=2025"
 ```
 
-产物固定为 `runs/<ts>/_ui/bank-view.html` 与 `bank-editor.html`；题库不在 `runs/` 下时落在 `<题库>/.bank-ui/`。两个页面都自包含、断网可看，页头有生成时间、指纹、题数与空数。
+产物落在题库目录下的 `.bank-ui/`：`<题库>/.bank-ui/bank-view.html` 与 `bank-editor.html`。以点开头，不进题库指纹。两个页面都自包含、断网可看，页头有生成时间、指纹、题数与空数。
 
 落补丁：
 
@@ -77,7 +77,7 @@ python skill/scripts/apply_bank_patch.py --bank <题库> --patch <文件> --writ
 1. 指纹过期：页面生成之后题库被改过。让 agent 重新生成页面，不得绕过检查。
 2. session 重复：一个页面只能提交一次，再改要新页面。
 3. 字段越界：`bank-patch` 只允许 `stem`、`option`、`sub`、`answer`、`rule`、`caption`、`figure`。改判分、改转录走报告审阅，不走这里。
-4. 题库落在 `runs/<ts>/bank` 时，编辑会让该批次的 `freeze.json` 清单失效，`verify_pack.py` 会报“改动 bank/…”。这不是 bug，交付前需要重新冻结。
+4. 改题库不影响任何批次的 `freeze.json`：题库在工作区里，不在批次目录内。已交付批次的报告要跟着改，得重跑 04 归因与 05 渲染，再重新冻结那一批。
 
 ## 当前限制
 

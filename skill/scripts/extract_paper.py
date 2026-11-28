@@ -5,9 +5,9 @@ DOCX 直接读文字/表格/内嵌图片；PDF 先读文字层，页图只服务
 
 
 用法：
-  python extract_paper.py --source <paper.docx> --out runs/<ts>/01-paper
-  python extract_paper.py --source <paper.pdf> --out runs/<ts>/01-paper
-  python extract_paper.py --source <page.jpg> --out runs/<ts>/01-paper
+  python extract_paper.py --source <paper.docx> --out 工作区/批次/<卷面标识>/01-paper
+  python extract_paper.py --source <paper.pdf> --out 工作区/批次/<卷面标识>/01-paper
+  python extract_paper.py --source <page.jpg> --out 工作区/批次/<卷面标识>/01-paper
 
 产出：
   01-paper/paper.txt        PDF/DOCX 的原生文字；图片输入不生成
@@ -23,6 +23,11 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from PIL import Image
 

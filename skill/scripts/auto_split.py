@@ -1,7 +1,7 @@
 """按墨迹投影把一块粗分区自动切成行带，辅助精裁定 bbox。
 
 用法：
-  python auto_split.py --image <page.jpg> --bbox "120 720 900 420" --out runs/<ts>/work/bands.json [--debug runs/<ts>/work/bands.png]
+  python auto_split.py --image <page.jpg> --bbox "120 720 900 420" --out 工作区/批次/<卷面标识>/work/bands.json [--debug 工作区/批次/<卷面标识>/work/bands.png]
 
 输出每个行带的 y0/y1（原图坐标）与墨迹 x 范围。行带仍需人工按小问归并。
 """
@@ -11,6 +11,11 @@ import argparse
 import json
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from PIL import Image, ImageDraw
 

@@ -1,7 +1,7 @@
 """合并前校验：每页每个空只能一块，crop 必须存在且唯一，空号必须在 paper 里。
 
 用法：
-  python validate_parts.py --run runs/<ts> --student <姓名> --page 1
+  python validate_parts.py --batch 工作区/批次/<卷面标识> --student <姓名> --page 1
 
 退出码 0 通过；2 有阻断。
 """
@@ -20,7 +20,7 @@ _ensure_runtime()
 
 from lxml import etree  # noqa: E402
 
-from common import find_run_dir  # noqa: E402
+from common import find_batch_dir  # noqa: E402
 
 
 def sha(p: Path) -> str:
@@ -29,11 +29,11 @@ def sha(p: Path) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--student", required=True)
     ap.add_argument("--page", type=int, required=True)
     args = ap.parse_args()
-    run = find_run_dir(args.run)
+    run = find_batch_dir(args.batch)
     paper = etree.parse(str(run / "01-paper" / "paper.xml")).getroot()
     d = run / "02-scan" / args.student
     # 本页应有哪些题，以本页粗分的 topic 为准；paper 的 question@page 常是卷面页，不是答题卡页。

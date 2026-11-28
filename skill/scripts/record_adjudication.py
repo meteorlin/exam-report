@@ -8,7 +8,7 @@
 用法：
 
 ```bash
-python skill/scripts/record_adjudication.py --run runs/<ts> --cases cases.json
+python skill/scripts/record_adjudication.py --batch 工作区/批次/<卷面标识> --cases cases.json
 ```
 
 `cases.json` 是裁决清单，一份一页一条：
@@ -39,17 +39,22 @@ _ensure_runtime()
 
 from lxml import etree  # noqa: E402
 
-from common import find_run_dir  # noqa: E402
+from common import find_batch_dir  # noqa: E402
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", required=True)
+    ap.add_argument("--batch", "--run", dest="batch", default="", help="批次目录或批次名；不给就用工作区里唯一的批次")
     ap.add_argument("--cases", required=True, help="裁决清单 JSON")
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
-    cases = json.loads(Path(args.cases).read_text(encoding="utf-8"))
+    run_dir = find_batch_dir(args.batch)
+    cases_path = Path(args.cases)
+    if not cases_path.is_absolute() and not cases_path.is_file():
+        cases_path = run_dir / cases_path
+    if not cases_path.is_file():
+        raise SystemExit(f"裁决清单不存在：{cases_path}")
+    cases = json.loads(cases_path.read_text(encoding="utf-8"))
     if not isinstance(cases, list) or not cases:
         raise SystemExit("cases.json 必须是非空数组")
 

@@ -1,7 +1,8 @@
 """公共工具：路径、日志、计时、资源采样、文本与公式处理。
 
 设计约束：
-- 只读用户给定输入与本轮 run；路径由参数或 `EXAM_PROJECT_ROOT` 决定，不假设固定数据目录。
+- 只读用户给定输入；产物只写工作区（默认 `<项目根>/工作区`，`EXAM_WORKSPACE` 可改），
+  一个批次一份卷子，批次目录按卷面标识命名，不带时间戳。
 - 计时用单调时钟；内存/CPU 按秒采样，记录峰值与平均值。
 - 公式用轻量标记存储：X^{2}、A_2、10^{-2.89}，渲染时转 <sup>/<sub>。
 """
@@ -20,6 +21,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SKILL_DIR / "scripts"))
+import workspace as ws  # noqa: E402  只依赖标准库
 
 
 def _default_root() -> Path:
@@ -37,7 +40,9 @@ def _env(name: str, default):
 PROJECT_ROOT = Path(_env("EXAM_PROJECT_ROOT", _default_root())).resolve()
 # schema 随 skill 目录传播，不再依赖项目根；可用 EXAM_SCHEMA_DIR 覆盖。
 SCHEMA_DIR = Path(_env("EXAM_SCHEMA_DIR", SKILL_DIR / "schema")).resolve()
-RUNS_DIR = PROJECT_ROOT / "runs"
+# 工作区：固定产物目录（题库、知识点、批次）；批次等价于旧的“一次运行”。
+WORKSPACE_DIR = ws.root()
+BATCHES_DIR = ws.batches_dir()
 # 默认数据目录：skill 所在文件夹的根目录下的 data/；可用 EXAM_DATA_DIR 覆盖。
 DATA_DIR = Path(_env("EXAM_DATA_DIR", PROJECT_ROOT / "data")).resolve()
 
@@ -262,7 +267,12 @@ def parse_bbox(s: str) -> tuple[int, int, int, int]:
     return x, y, w, h
 
 
-def find_run_dir(arg: str | None) -> Path:
+def find_batch_dir(arg: str | None) -> Path:
+    """把 --batch 参数解析成批次目录。
+
+    接受绝对路径、相对当前目录的路径、相对项目根的路径，也接受工作区里的批次名。
+    不给参数时按 EXAM_BATCH > 工作区里唯一的批次 > 最近改动的批次（有多个则要求指定）。
+    """
     if arg:
         p = Path(arg)
         if p.is_absolute():
@@ -270,13 +280,14 @@ def find_run_dir(arg: str | None) -> Path:
         cwd_p = Path.cwd() / p
         if cwd_p.exists():
             return cwd_p
+        for cand in (PROJECT_ROOT / p, BATCHES_DIR / p, BATCHES_DIR / ws.slug(str(p))):
+            if cand.exists():
+                return cand
+        if "/" not in str(arg) and "\\" not in str(arg):
+            names = "、".join(b.name for b in ws.list_batches()[-5:]) or "无"
+            raise SystemExit(f"工作区里没有批次「{arg}」；现有批次：{names}")
         return PROJECT_ROOT / p
-    if os.environ.get("EXAM_RUN_DIR"):
-        return Path(os.environ["EXAM_RUN_DIR"])
-    candidates = sorted([p for p in RUNS_DIR.glob("*") if p.is_dir()])
-    if not candidates:
-        raise SystemExit("找不到运行目录，请用 --run 指定")
-    return candidates[-1]
+    return ws.batch_dir(None)
 
 
 def iter_images(root: Path):
@@ -291,7 +302,7 @@ def require(cond: bool, msg: str) -> None:
 
 
 # ---------------------------------------------------------------- 考点枚举表
-# 用户给的表放哪都行：显式参数 > EXAM_TOPICS > run 内 00-topics.json 登记 > 项目根唯一 CSV。
+# 用户给的表放哪都行：显式参数 > EXAM_TOPICS > 批次内 00-topics.json 登记 > 工作区/项目根同名 CSV。
 # 都不给时 topic 就写知识板块/编号，页面只显示编号，verify_pack 会把「同一聚类同一板块」标为跳过。
 def looks_like_topics(path: Path) -> bool:
     """带「编号」列、且带「名称」或「上级考点」列的 CSV 才当考点枚举表。"""
@@ -312,6 +323,8 @@ def resolve_topics(explicit: str | Path | None = None,
     env = os.environ.get("EXAM_TOPICS")
     if env:
         cands.append(Path(env))
+    # 工作区维护的考点枚举表优先于项目根的散放 CSV
+    cands.append(ws.topics_path(WORKSPACE_DIR))
     if run_dir:
         reg = Path(run_dir) / "00-topics.json"
         if reg.is_file():
@@ -332,14 +345,15 @@ def resolve_topics(explicit: str | Path | None = None,
     for c in cands:
         if c.is_file() and looks_like_topics(c):
             return c.resolve()
-    # 项目根：有同名文件就用；否则只在「唯一一个像考点表的 CSV」时猜，避免误用别的表
-    named = PROJECT_ROOT / "考点枚举表.csv"
-    if named.is_file():
-        return named.resolve()
-    root_csv = [c for c in sorted(PROJECT_ROOT.glob("*.csv"))
-                if c.is_file() and looks_like_topics(c)]
-    if len(root_csv) == 1:
-        return root_csv[0].resolve()
+    # 工作区与项目根：有同名文件就用；否则只在「唯一一个像考点表的 CSV」时猜，避免误用别的表
+    for base in (WORKSPACE_DIR, PROJECT_ROOT):
+        named = base / "考点枚举表.csv"
+        if named.is_file() and looks_like_topics(named):
+            return named.resolve()
+        root_csv = [c for c in sorted(base.glob("*.csv"))
+                    if c.is_file() and looks_like_topics(c)]
+        if len(root_csv) == 1:
+            return root_csv[0].resolve()
     return None
 
 

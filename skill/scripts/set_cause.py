@@ -3,8 +3,8 @@
 模型把老师的话翻成新的 cause 文本后，用它落盘；只改 analysis.xml，不碰判分。
 
 用法：
-  python set_cause.py --run runs/<ts> --student 王昕 --blank "17(3)" --text "新的归因…"
-  python set_cause.py --run ... --student 王昕 --blank "17(3)" --text "…" --reply c-0007
+  python set_cause.py --batch 工作区/批次/<卷面标识> --student 王昕 --blank "17(3)" --text "新的归因…"
+  python set_cause.py --batch ... --student 王昕 --blank "17(3)" --text "…" --reply c-0007
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ _ensure_runtime()
 from lxml import etree  # noqa: E402
 
 import review_store as rs  # noqa: E402
-from common import find_run_dir  # noqa: E402
+from common import find_batch_dir  # noqa: E402
 
 
 def blanks_of(text: str) -> list[str]:
@@ -38,14 +38,14 @@ def save(root, path: Path, raw: bytes) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--student", required=True)
     ap.add_argument("--blank", required=True)
     ap.add_argument("--text", required=True)
     ap.add_argument("--reply", default="", help="改完给这条评论追加回复并置 addressed")
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     path = run_dir / "04-analysis" / args.student / "analysis.xml"
     if not path.is_file():
         print(f"[失败] 没有这个学生的 analysis.xml：{path}", file=sys.stderr)

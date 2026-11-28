@@ -22,6 +22,11 @@ from pathlib import Path
 os.environ.setdefault("MINERU_MODEL_ONNX_DEVICE", "cpu")
 os.environ.setdefault("MINERU_TELEMETRY_DISABLED", "1")
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from PIL import Image, ImageOps  # noqa: E402
 

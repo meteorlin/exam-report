@@ -4,7 +4,7 @@
 analysis.xml 本身不动，cause 与判分不会被顺手改掉。
 
 用法：
-  python split_practice.py --run runs/<ts> [--student 李淼] [--force]
+  python split_practice.py --batch 工作区/批次/<卷面标识> [--student 李淼] [--force]
 
 输出：04-analysis/<姓名>/practice.json
 """
@@ -21,7 +21,7 @@ _ensure_runtime()
 
 from lxml import etree  # noqa: E402
 
-from common import find_run_dir, now_iso, write_json  # noqa: E402
+from common import find_batch_dir, now_iso, write_json  # noqa: E402
 
 FIELDS = ("variant", "gap", "stem", "answer", "solution", "figure")
 
@@ -51,12 +51,12 @@ def extract(analysis: Path) -> list[dict]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--student", default="", help="只处理这个学生，逗号分隔")
     ap.add_argument("--force", action="store_true", help="覆盖已存在的 practice.json")
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     base = run_dir / "04-analysis"
     if not base.is_dir():
         print(f"[失败] 没有 04-analysis：{base}", file=sys.stderr)

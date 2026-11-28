@@ -4,9 +4,9 @@
 用法：
 
 ```bash
-python skill/scripts/bank_figures.py --bank bank                      # 全部年份
-python skill/scripts/bank_figures.py --bank bank --years 2024,2025
-python skill/scripts/bank_figures.py --bank bank --source-dir data/真题
+python skill/scripts/bank_figures.py --bank 工作区/题库                      # 全部年份
+python skill/scripts/bank_figures.py --bank 工作区/题库 --years 2024,2025
+python skill/scripts/bank_figures.py --bank 工作区/题库 --source-dir data/真题
 ```
 
 绑定口径（不看图，只看文档结构，避免整组后移）：
@@ -34,6 +34,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import workspace as ws  # noqa: E402
 from bootstrap import ensure as _ensure_runtime  # noqa: E402
 
 _ensure_runtime()
@@ -167,7 +168,7 @@ def match_question(table_text: str, qtext: dict[str, str]) -> str | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bank", default="bank")
+    ap.add_argument("--bank", default="", help="题库目录，默认 工作区/题库")
     ap.add_argument("--source-dir", default=str(DATA_DIR / "真题"))
     ap.add_argument("--years", default="")
     ap.add_argument("--include-vml", action="store_true",
@@ -178,9 +179,9 @@ def main() -> int:
                     help="面积下限（像素²）；默认 40000，同上")
     args = ap.parse_args()
 
-    bank = Path(args.bank)
-    if not bank.is_absolute():
-        bank = (Path.cwd() / bank).resolve()
+    bank = ws.resolve_bank(args.bank or None)
+    if bank is None:
+        raise SystemExit(f"题库目录不存在，用 --bank 指定（默认 工作区/题库）：{args.bank or ws.bank_dir()}")
     src_dir = Path(args.source_dir)
     if not src_dir.is_absolute():
         src_dir = (Path.cwd() / src_dir).resolve()

@@ -4,7 +4,7 @@
 主模型不再调用任何裁剪或测量工具，直接按格子报坐标。
 
 用法：
-  python grid_page.py --run runs/<ts> --image data/答题情况/2025/某生/1.jpg \
+  python grid_page.py --batch 工作区/批次/<卷面标识> --image data/答题情况/2025/某生/1.jpg \
       --out work/grid-某生-p1.png [--step 25] [--major 100]
 
 产出：一张 PNG。细线为 `--step`（默认 25px），粗线带数字为 `--major`（默认 100px），
@@ -15,11 +15,16 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import find_run_dir, log  # noqa: E402
+from common import find_batch_dir, log  # noqa: E402
 
 
 def load_font(size: int):
@@ -31,7 +36,7 @@ def load_font(size: int):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--image", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--step", type=int, default=25)
@@ -118,9 +123,9 @@ def main() -> int:
                 canvas.save(tp)
                 tiles.append(tp)
 
-    if args.run:
+    if args.batch:
         try:
-            log(find_run_dir(args.run), f"[grid] {src.name} -> {target.name} "
+            log(find_batch_dir(args.batch), f"[grid] {src.name} -> {target.name} "
                                         f"step={args.step} major={args.major} size={w}x{h} "
                                         f"tiles={len(tiles)}")
         except SystemExit:

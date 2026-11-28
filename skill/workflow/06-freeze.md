@@ -2,8 +2,8 @@
 
 ## 单独运行
 
-前置：运行目录里已经有要交付的产物（至少 paper、scores、report.xml、report.html）；不需要重新执行识别或判分。
-命令：`freeze_check.py --run runs/<ts> --window 60 --interval 5`，再 `verify_pack.py --run runs/<ts>`。
+前置：批次目录里已经有要交付的产物（至少 paper、scores、report.xml、report.html）；不需要重新执行识别或判分。
+命令：`freeze_check.py --batch 工作区/批次/<卷面标识> --window 60 --interval 5`，再 `verify_pack.py --batch 工作区/批次/<卷面标识>`。
 产出：`06-review/freeze.json`、`packet.json`、`packet.md`。
 下游：07 强校验；冻结后任何产物改动都会让结论作废。
 
@@ -17,7 +17,7 @@
 2. 冻结：
 
 ```
-python skill/scripts/freeze_check.py --run runs/<ts> --window 60 --interval 5
+python skill/scripts/freeze_check.py --batch 工作区/批次/<卷面标识> --window 60 --interval 5
 ```
 
 窗口 60 秒、每 5 秒采样一次修改时间与 SHA256；任何一次变化重新计时。`00-run.log`、`00-watchdog.md` 与 `06-review/` 不计入冻结清单：前者是运行日志，后两者是审计记录，允许定稿后重写，不得反过来把冻结打破。
@@ -25,7 +25,7 @@ python skill/scripts/freeze_check.py --run runs/<ts> --window 60 --interval 5
 3. 机器自检：
 
 ```
-python skill/scripts/verify_pack.py --run runs/<ts>
+python skill/scripts/verify_pack.py --batch 工作区/批次/<卷面标识>
 ```
 
 产出 `06-review/packet.json` 与 `packet.md`。
@@ -50,6 +50,6 @@ python skill/scripts/verify_pack.py --run runs/<ts>
 
 ## 失败处理
 
-1. 冻结反复失败：确认没有进程在写运行目录，watchdog 日志不得写进运行目录。
+1. 冻结反复失败：确认没有进程在写批次目录，watchdog 日志不得写进批次目录。
 2. 哈希复核失败：说明冻结后又改了产物，重新冻结，之前的校验结论作废。
 3. 自检失败：按报错的具体文件与空号改，不手改 `scores.json` 或 `packet.json`。

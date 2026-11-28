@@ -31,21 +31,23 @@
 ```bash
 python skill/scripts/page_layout.py detect \
   --image <数据目录>/<年份>/<学生>/<页>.jpg \
-  --out runs/<ts>/02-scan/<学生>/layout-p<页> --page <页>
+  --out 工作区/批次/<卷面标识>/02-scan/<学生>/layout-p<页> --page <页>
 
 python skill/scripts/ocr_page.py \
   --image <数据目录>/<年份>/<学生>/<页>.jpg \
-  --out runs/<ts>/02-scan/<学生>/ocr-p<页> --page <页>
+  --out 工作区/批次/<卷面标识>/02-scan/<学生>/ocr-p<页> --page <页>
 
-python skill/scripts/page_blocks.py --run runs/<ts> --student <学生> --page <页> \
+python skill/scripts/page_blocks.py --batch 工作区/批次/<卷面标识> --student <学生> --page <页> \
   --image <数据目录>/<年份>/<学生>/<页>.jpg \
-  --ocr runs/<ts>/02-scan/<学生>/ocr-p<页>/ocr.json \
-  --regions runs/<ts>/02-scan/<学生>/layout-p<页>/regions.json \
-  --paper runs/<ts>/01-paper/paper.xml \
-  --out runs/<ts>/02-scan/<学生>/blocks-p<页>
+  --ocr 工作区/批次/<卷面标识>/02-scan/<学生>/ocr-p<页>/ocr.json \
+  --regions 工作区/批次/<卷面标识>/02-scan/<学生>/layout-p<页>/regions.json \
+  --paper 工作区/批次/<卷面标识>/01-paper/paper.xml \
+  --out 工作区/批次/<卷面标识>/02-scan/<学生>/blocks-p<页>
 ```
 
 `ocr.json` 每行给 `text`、`score`、`bbox`、`polygon`。OCR 先做三件事：题号与小问号的锚点、空标签候选、候选文本；它不负责并排空定框，也不做最终判读。
+
+两种路径基准不要混：`page_layout.py`、`ocr_page.py`、`page_blocks.py` 的 `--image/--out/--ocr/--regions/--paper` 按当前目录解析，在项目根执行时写 `<项目根>/工作区/批次/<卷面标识>/...`；带 `--batch` 的脚本（`read_store.py`、`pack_verify.py` 等）把相对路径拼到批次目录上，只写 `02-scan/<学生>/...`、`work/...`。
 
 `page_blocks.py` 先抽子空，再切题块、对清单、交叉 Layout，做六件事：
 
@@ -86,7 +88,7 @@ python skill/scripts/page_blocks.py --run runs/<ts> --student <学生> --page <�
 ## 第三步 落库与对账
 
 ```bash
-python skill/scripts/read_store.py --run runs/<ts> --student <学生> --page <页> \
+python skill/scripts/read_store.py --batch 工作区/批次/<卷面标识> --student <学生> --page <页> \
   --read work/read-<学生>-p<页>.json \
   --read2 work/read-<学生>-p<页>-pass2.json \
   --checklist 02-scan/<学生>/blocks-p<页>/checklist-p<页>.json \

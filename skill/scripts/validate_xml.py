@@ -71,14 +71,15 @@ def main() -> int:
     ap.add_argument("--file", dest="file_opt", default="",
                     help="与 --schema 搭配的写法：--schema paper --file 题库/2023/paper.xml")
     ap.add_argument("--schema", default="", help="显式指定 schema 名（默认按 XML 里的 schema 属性）")
-    ap.add_argument("--all", dest="run_dir")
+    ap.add_argument("--all", "--batch", dest="batch_dir",
+                    help="校验某个批次目录下的全部 XML")
     ap.add_argument("--schema-dir", default=str(SCHEMA_DIR))
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args()
 
     schema_dir = Path(args.schema_dir)
-    if args.run_dir:
-        targets = sorted(Path(args.run_dir).rglob("*.xml"))
+    if args.batch_dir:
+        targets = sorted(Path(args.batch_dir).rglob("*.xml"))
     else:
         targets = [Path(f) for f in args.files]
         if args.file_opt:

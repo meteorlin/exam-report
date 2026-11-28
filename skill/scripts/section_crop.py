@@ -5,7 +5,7 @@
 必须整页确认并拆成逐空后才能进转录。
 
 用法：
-  python section_crop.py --run runs/<ts> --image <page.jpg> --paper runs/<ts>/01-paper/paper.xml \
+  python section_crop.py --batch 工作区/批次/<卷面标识> --image <page.jpg> --paper 工作区/批次/<卷面标识>/01-paper/paper.xml \
     --student <学生> --page 1 --section <区段> --roi "140 630 1000 170"
 
 section 支持 choice / 17 / 18 / 19 / 20。输出：
@@ -19,13 +19,18 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 import numpy as np
 from lxml import etree
 from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import find_run_dir  # noqa: E402
+from common import find_batch_dir  # noqa: E402
 from crop import ink_bands, trim_white  # noqa: E402
 
 
@@ -82,7 +87,7 @@ def write_xml(run: Path, student: str, page: int, section: str, image: Path,
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--image", required=True)
     ap.add_argument("--paper", required=True)
     ap.add_argument("--student", required=True)
@@ -99,7 +104,7 @@ def main() -> int:
         raise SystemExit(
             "主观题线带只是候选，必须加 --allow-band，并在整页确认后使用；"
             "直接拿它当最终逐空框会出重复整段。")
-    run = find_run_dir(args.run)
+    run = find_batch_dir(args.batch)
     image = Path(args.image)
     if not image.is_absolute():
         image = Path.cwd() / image

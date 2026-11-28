@@ -2,8 +2,8 @@
 
 ## 单独运行
 
-前置：运行目录已建，`01-paper/answers/` 有答案页图；不需要识别或判分产物。
-命令：`page_layout.py paper`（图表候选与题目区）、`validate_xml.py runs/<ts>/01-paper/paper.xml`，再用 `score.py --check-paper` 查分值合计。
+前置：批次目录已建，`01-paper/answers/` 有答案页图；不需要识别或判分产物。
+命令：`page_layout.py paper`（图表候选与题目区）、`validate_xml.py 工作区/批次/<卷面标识>/01-paper/paper.xml`，再用 `score.py --check-paper` 查分值合计。
 产出：`01-paper/page-layout-p<页>/zones.json`、`page-zones.png`、`figures/F*.png`；`01-paper/paper.xml`、按 L3 确认后的 `01-paper/figures/`、记录每张图 bbox 与 L3 结论的 `01-paper/figures.json`。
 下游：02 识别按题号定位，03 判分取答案与采分点，05 报告取题干、考点与已裁好的图表。
 
@@ -24,8 +24,8 @@
 
 ```
 python skill/scripts/page_layout.py paper \
-  --image runs/<ts>/01-paper/pages/<页>.png \
-  --out runs/<ts>/01-paper/page-layout-p<页> --page <页>
+  --image 工作区/批次/<卷面标识>/01-paper/pages/<页>.png \
+  --out 工作区/批次/<卷面标识>/01-paper/page-layout-p<页> --page <页>
 ```
 
 `zones.json` 给 `Z1..Zn` 题目区与 `F1..Fm` 图表候选（`image`/`table`/`chart`，已加 10px 边距裁到 `figures/`）。模型按 `page-zones.png` 认题、按 `F*` 认图，不再用 100px/50px 网格手工量 bbox。候选只是起点，进报告前仍过 L3 回看。
@@ -90,14 +90,26 @@ python skill/scripts/page_layout.py paper \
 ## 校验
 
 ```
-python skill/scripts/validate_xml.py runs/<ts>/01-paper/paper.xml
+python skill/scripts/validate_xml.py 工作区/批次/<卷面标识>/01-paper/paper.xml
 ```
 
 只查试卷结构的分值与采分点合计：
 
 ```
-python skill/scripts/score.py --run runs/<ts> --check-paper
+python skill/scripts/score.py --batch 工作区/批次/<卷面标识> --check-paper
 ```
+
+## 发布卷面资产
+
+试卷结构通过校验后发布一次；同一个卷子的其他班直接复用，不再重做 01：
+
+```bash
+python skill/scripts/paper_asset.py --publish --batch 工作区/批次/<卷面标识>
+```
+
+资产写在 `工作区/试卷/<卷面标识>/`：`paper.xml`、`figures/`、`figures.json`、`source.json`、页图与
+`asset.json`（论文哈希、来源、发布自哪个批次）。批次清单 `00-manifest.json` 会记下这笔哈希；
+之后再改 `paper.xml` 要重新发布，否则 `watchdog --audit --stage 1` 会报「卷面资产与批次不一致」。
 
 ## 闸门
 

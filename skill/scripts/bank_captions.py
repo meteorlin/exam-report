@@ -5,17 +5,25 @@
 
 用法：
   # 1) 列出待写 caption 的图，附题号/题干/文件名，供模型写
-  python skill/scripts/bank_captions.py --bank 题库 --list work/caption-todo.txt
+  python skill/scripts/bank_captions.py --bank 工作区/题库 --list work/caption-todo.txt
   # 2) 模型写出 captions.json（{"2023": {"figures/q3-1.png": "装置图：……"}}）后写回
-  python skill/scripts/bank_captions.py --bank 题库 --apply captions.json
+  python skill/scripts/bank_captions.py --bank 工作区/题库 --apply captions.json
 """
 from __future__ import annotations
+import sys
 
 import argparse
 import json
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
+
+import workspace as ws
 
 
 def refs_of(paper: Path) -> list[tuple[str, str, str]]:
@@ -32,11 +40,13 @@ def refs_of(paper: Path) -> list[tuple[str, str, str]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bank", default="题库")
+    ap.add_argument("--bank", default="", help="题库目录，默认 工作区/题库")
     ap.add_argument("--list", dest="list_path", default="")
     ap.add_argument("--apply", dest="apply_path", default="")
     args = ap.parse_args()
-    bank = Path(args.bank)
+    bank = ws.resolve_bank(args.bank or None)
+    if bank is None:
+        raise SystemExit(f"题库目录不存在，用 --bank 指定（默认 工作区/题库）：{args.bank or ws.bank_dir()}")
 
     if args.apply_path:
         data = json.loads(Path(args.apply_path).read_text(encoding="utf-8"))

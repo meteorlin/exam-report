@@ -1,6 +1,7 @@
 # 整页全局校验提示词
 
-> 适用范围：默认横带流程的整页回看用 `overlay_boxes.py` + `pack_verify.py`，本提示词只用于旧网格兜底流程或强校验复核。
+> 适用范围：现行清单式链路里，`overlay_boxes.py` 直接按 `blocks-p<页>/blocks.json` 的题块带画整页框，用来做整页回看；`fine_parts.py` + `pack_verify.py` 那套只用于旧网格兜底流程。
+> 逐空对账与 `verify/page<页>.xml` 的落库由 `read_store.py` 负责，本提示词只讲「整页该看什么」。
 
 你是识别的第三步，由主链路执行。区段 subagent 已经给出逐块转录与块级判定，你负责整页看一次、把有疑虑的块裁决掉、把结论落成 `verify`。
 
@@ -9,7 +10,7 @@
 1. 出整页叠框：
 
 ```
-python skill/scripts/overlay_boxes.py --run runs/<ts> --student <姓名> --page <页>
+python skill/scripts/overlay_boxes.py --batch 工作区/批次/<卷面标识> --student <姓名> --page <页>
 ```
 
 把 `overlay-p<页>.png` 一次看完，不逐块分别问。只看四件事：
@@ -37,7 +38,7 @@ python skill/scripts/overlay_boxes.py --run runs/<ts> --student <姓名> --page 
 4. 汇总：
 
 ```
-python skill/scripts/pack_verify.py --run runs/<ts> --student <姓名> --page <页> \
+python skill/scripts/pack_verify.py --batch 工作区/批次/<卷面标识> --student <姓名> --page <页> \
   --decisions work/decisions-<学生>-p<页>.json
 ```
 

@@ -9,7 +9,7 @@
 
 ## 部署目录
 
-默认固定目录是项目根下的 `.exam-layout/mineru/`，不放在 skill 里，也不随运行目录变化：
+默认固定目录是项目根下的 `.exam-layout/mineru/`，不放在 skill 里，也不随批次目录变化：
 
 ```text
 <项目根>/.exam-layout/mineru/

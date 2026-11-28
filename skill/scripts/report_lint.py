@@ -2,7 +2,7 @@
 """报告体检：把「重复句、未渲染标记、标签失衡、选项未分行、表格错列、聚类嵌套」变成可执行检查。
 
 用法：
-  python report_lint.py --run runs/<ts>
+  python report_lint.py --batch 工作区/批次/<卷面标识>
   python report_lint.py --html 05-report/<姓名>/report.html
 退出码：0 无问题；2 有问题（逐条列到 stderr）。
 """
@@ -12,8 +12,15 @@ import argparse
 import re
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import html as LH
+
+from common import find_batch_dir  # noqa: E402
 
 RAW_MARKS = ["表格｜", "［图］", "⟦图", "^{", "_{", "resolved", "flag：", "块 id"]
 META_CAUSE = ["转录改为", "转录改成", "转录改", "改成了", "改成", "修改后", "原来写",
@@ -111,16 +118,17 @@ def check(path: Path) -> list[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", default="")
+    ap.add_argument("--batch", "--run", dest="batch", default="")
     ap.add_argument("--html", default="")
     args = ap.parse_args()
     targets: list[Path] = []
     if args.html:
         targets.append(Path(args.html))
-    if args.run:
-        targets += sorted(Path(args.run).glob("05-report/*/report.html"))
+    if args.batch or not args.html:
+        batch = find_batch_dir(args.batch or None)
+        targets += sorted(batch.glob("05-report/*/report.html"))
     if not targets:
-        raise SystemExit("给 --run 或 --html")
+        raise SystemExit("给 --batch 或 --html（也可以先把报告渲染出来）")
     bad = 0
     for p in targets:
         errs = check(p)

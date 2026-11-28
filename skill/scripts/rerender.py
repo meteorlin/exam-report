@@ -4,9 +4,9 @@
 不重跑识别与判分，分数与叙述都从现有产物现算。
 
 用法：
-  python rerender.py --run runs/<ts>
-  python rerender.py --run runs/<ts> --student 李淼,王昕
-  python rerender.py --run runs/<ts> --lint
+  python rerender.py --batch 工作区/批次/<卷面标识>
+  python rerender.py --batch 工作区/批次/<卷面标识> --student 李淼,王昕
+  python rerender.py --batch 工作区/批次/<卷面标识> --lint
 
 退出码：0 通过；2 任一步失败或一致性检查不过。
 """
@@ -22,7 +22,7 @@ from bootstrap import ensure as _ensure_runtime  # noqa: E402
 
 _ensure_runtime()
 
-from common import find_run_dir  # noqa: E402
+from common import find_batch_dir  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -43,13 +43,13 @@ def students_of(run_dir: Path) -> list[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--student", default="", help="只重出这些学生，逗号分隔")
     ap.add_argument("--lint", action="store_true", help="之后跑一次 report_lint.py")
     ap.add_argument("--skip-build", action="store_true", help="只重出 HTML，不重建 report.xml")
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     all_students = students_of(run_dir)
     if not all_students:
         print(f"[失败] 04-analysis 下没有学生：{run_dir}", file=sys.stderr)
@@ -62,7 +62,7 @@ def main() -> int:
         return 2
 
     if not args.skip_build:
-        code, out = run_step([str(SCRIPTS / "build_report.py"), "--run", str(run_dir)])
+        code, out = run_step([str(SCRIPTS / "build_report.py"), "--batch", str(run_dir)])
         print(f"[1/2] build_report 退出 {code}")
         if code != 0:
             print(out, file=sys.stderr)
@@ -74,7 +74,7 @@ def main() -> int:
     for i, name in enumerate(wanted, 1):
         out_path = run_dir / "05-report" / name / "report.html"
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        code, out = run_step([str(SCRIPTS / "render_report.py"), "--run", str(run_dir),
+        code, out = run_step([str(SCRIPTS / "render_report.py"), "--batch", str(run_dir),
                               "--student", name, "--out", str(out_path)])
         size = out_path.stat().st_size / 1024 if out_path.exists() else 0
         print(f"[2/2] {name} 退出 {code}，{size:.0f} KB")
@@ -87,7 +87,7 @@ def main() -> int:
         return 2
 
     if args.lint:
-        code, out = run_step([str(SCRIPTS / "report_lint.py"), "--run", str(run_dir)])
+        code, out = run_step([str(SCRIPTS / "report_lint.py"), "--batch", str(run_dir)])
         print(f"[lint] 退出 {code}")
         if code != 0:
             print(out[-1500:], file=sys.stderr)

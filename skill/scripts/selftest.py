@@ -1,7 +1,7 @@
 """脚本自测：公式转换、文本归一、bbox、各 schema 的正反例。
 
-用法：python selftest.py [--run runs/<ts>]
-无 --run 时只测工具与 schema；有 --run 时额外校验该轮全部 XML 与分数检查。
+用法：python selftest.py [--batch 工作区/批次/<卷面标识>]
+无 --batch 时只测工具与 schema；有 --batch 时额外校验该批全部 XML 与分数检查。
 """
 from __future__ import annotations
 
@@ -12,11 +12,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-from lxml import etree
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
+
+from lxml import etree  # noqa: E402
+
 from bank_patch import validate_patch  # noqa: E402
-from common import (PROJECT_ROOT, SCHEMA_DIR, find_run_dir, formula_html, norm_text,
+from common import (PROJECT_ROOT, SCHEMA_DIR, find_batch_dir, formula_html, norm_text,
                     parse_bbox)  # noqa: E402
 from validate_xml import validate_one  # noqa: E402
 
@@ -51,7 +55,7 @@ CASES = {
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     args = ap.parse_args()
     failures = []
 
@@ -109,8 +113,8 @@ def main() -> int:
     if not validate_one(missing_note, schema_dir):
         failures.append("schema 反例未报错（缺 notes 应失败）")
 
-    if args.run:
-        run_dir = find_run_dir(args.run)
+    if args.batch:
+        run_dir = find_batch_dir(args.batch)
         xmls = sorted(run_dir.rglob("*.xml"))
         for p in xmls:
             errs = validate_one(p, schema_dir)

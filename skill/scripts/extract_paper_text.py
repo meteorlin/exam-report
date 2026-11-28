@@ -27,10 +27,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-from docx import Document
-from docx.oxml.ns import qn
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
+
+from docx import Document  # noqa: E402
+from docx.oxml.ns import qn  # noqa: E402
+
 from answer_region import parse_answers, save_image, to_prompt_text  # noqa: E402
 
 ANS_MARK = re.compile(r"参考答案|答案与解析|^【1题答案】$")

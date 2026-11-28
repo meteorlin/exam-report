@@ -1,4 +1,4 @@
-"""清单式读数落库：只收 id/text/empty/flags，校验覆盖、比两遍、对齐 OCR。
+﻿"""清单式读数落库：只收 id/text/empty/flags，校验覆盖、比两遍、对齐 OCR。
 
 模型不写坐标；本脚本也不从模型取坐标。空号清单由 `page_blocks.py` 从
 `paper.xml` 与 OCR 标签生成；两遍读数只比文本，框由题块裁图固定。
@@ -6,7 +6,7 @@
 用法：
 
 ```bash
-python skill/scripts/read_store.py --run runs/<ts> --student <学生> --page 1 \
+python skill/scripts/read_store.py --batch 工作区/批次/<卷面标识> --student <学生> --page 1 \
   --read work/read-<学生>-p1.json --read2 work/read-<学生>-p1-pass2.json \
   --checklist 02-scan/<学生>/blocks-p1/checklist-p1.json
 ```
@@ -22,11 +22,16 @@ import copy
 import json
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import find_run_dir, log, norm_text  # noqa: E402
+from common import find_batch_dir, log, norm_text  # noqa: E402
 
 ALLOWED = {"id", "text", "empty", "flags", "confidence", "note"}
 FORBIDDEN = {"bbox", "grid", "span", "span_x", "bands", "box", "polygon", "coords", "x", "y"}
@@ -101,7 +106,7 @@ def write_transcribe(path: Path, student: str, page: int, section: str,
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", required=True)
+    ap.add_argument("--batch", "--run", dest="batch", default="", help="批次目录或批次名；不给就用工作区里唯一的批次")
     ap.add_argument("--student", required=True)
     ap.add_argument("--page", type=int, required=True)
     ap.add_argument("--read", required=True)
@@ -115,7 +120,7 @@ def main() -> int:
                          "这样裁决之后再跑一次本脚本仍能退出码 0，不必用 --allow-unresolved 绕闸门")
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     read1 = Path(args.read)
     read2 = Path(args.read2)
     for p in (read1, read2):

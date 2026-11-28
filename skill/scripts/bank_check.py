@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """题库闸门：每年一份 paper.xml，总分 100，空分合计与题分一致，配图有文件与审计记录。
 
-用法：python bank_check.py --bank bank
+用法：python bank_check.py --bank 工作区/题库
 退出码：0 通过；2 有阻断项（缺年、分值不平、配图缺文件或缺审计记录、题干提到图却没有图）。
 答案缺口不算阻断，但必须在 source.json 的 answers_missing 里登记，否则阻断。
 配图缺口同理：在 source.json 的 figure_waivers 里按题号登记已知缺口，否则阻断。
@@ -15,12 +15,13 @@ import re
 import sys
 from pathlib import Path
 
-from lxml import etree
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import workspace as ws  # noqa: E402
 from bootstrap import ensure as _ensure_runtime  # noqa: E402
 
 _ensure_runtime()
+
+from lxml import etree  # noqa: E402
 
 from common import SCHEMA_DIR, sha256_file  # noqa: E402
 from validate_xml import validate_one  # noqa: E402
@@ -40,18 +41,16 @@ def _norm_path(p: str) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bank", default="bank")
+    ap.add_argument("--bank", default="", help="题库目录，默认 工作区/题库")
     ap.add_argument("--years", default="", help="只查这些年份，逗号分隔；默认查全部子目录")
     ap.add_argument("--full", type=float, default=100.0,
                     help="该卷种满分（默认 100；语数英等 150 分卷用 --full 150）")
     ap.add_argument("--source-dir", default="",
                     help="用户提供的真题源目录，用于覆盖检查；也可用 EXAM_BANK_SOURCE 指定")
     args = ap.parse_args()
-    bank = Path(args.bank)
-    if not bank.is_absolute():
-        bank = (Path.cwd() / bank).resolve()
-    if not bank.is_dir():
-        raise SystemExit(f"题库目录不存在: {bank}")
+    bank = ws.resolve_bank(args.bank or None)
+    if bank is None or not bank.is_dir():
+        raise SystemExit(f"题库目录不存在，用 --bank 指定（默认 工作区/题库）：{args.bank or ws.bank_dir()}")
 
     years = ([y.strip() for y in args.years.split(",") if y.strip()] if args.years
              else sorted(p.name for p in bank.iterdir()

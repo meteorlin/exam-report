@@ -12,14 +12,15 @@
 
 1. 默认：04 归因之后、05 报告之前生成，教师核对完成后由补丁落盘触发重判与重出报告；
 2. 提前核对：03 判分之后即可生成（错因列留空），此时补丁落盘需加 `--no-render`，待 04 归因完成后再渲染报告。
+3. 不做校对：用户明确表示本次无需教师校对时，跑 `review_ui.py --skip "原因"` 留一条记录；`verify_pack.py` 的审阅闸门接受「有补丁落盘」或「有跳过记录」二者之一，两样都没有就阻断。
 
 ```bash
-python skill/scripts/review_ui.py --run runs/<ts>
-python skill/scripts/apply_review_patch.py --run runs/<ts> --patch x.reviewpatch --check
-python skill/scripts/apply_review_patch.py --run runs/<ts> --patch x.reviewpatch --write
+python skill/scripts/review_ui.py --batch 工作区/批次/<卷面标识>
+python skill/scripts/apply_review_patch.py --batch 工作区/批次/<卷面标识> --patch x.reviewpatch --check
+python skill/scripts/apply_review_patch.py --batch 工作区/批次/<卷面标识> --patch x.reviewpatch --write
 ```
 
-产物：`_ui/review/batch-review.html`（截图走相对路径，页面一两百 KB，离不开运行目录）、`_ui/review-history.json`。
+产物：`_ui/review/batch-review.html`（截图走相对路径，页面一两百 KB，离不开批次目录）、`_ui/review-history.json`。
 
 ## 页面怎么用
 
@@ -61,8 +62,8 @@ python skill/scripts/apply_review_patch.py --run runs/<ts> --patch x.reviewpatch
 ## 准出
 
 ```bash
-python skill/scripts/release.py --run runs/<ts> --check
-python skill/scripts/release.py --run runs/<ts> --write [--students 李淼,王昕]
+python skill/scripts/release.py --batch 工作区/批次/<卷面标识> --check
+python skill/scripts/release.py --batch 工作区/批次/<卷面标识> --write [--students 李淼,王昕]
 ```
 
 改动落盘即生效，没有“未解决”状态，准出不再被阻断。`release.py --write` 汇总审阅历史写 `_ui/release/recheck-r<轮次>.json` 与 `.md`，记录每份报告的哈希；轮次变化时把旧版 `05-report` 归档到 `_ui/archive/`。准出后仍需 `freeze_check.py` 重新冻结。

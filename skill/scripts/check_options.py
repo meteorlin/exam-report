@@ -8,7 +8,7 @@ schema 允许 question 带 option，但不会强制；所以这里单独做一�
 
 用法：
   python check_options.py --paper 题库/2025/paper.xml
-  python check_options.py --bank 题库            # 逐册查
+  python check_options.py --bank 工作区/题库            # 逐册查
 退出码：0 通过；2 有小问缺选项。
 """
 from __future__ import annotations
@@ -17,6 +17,11 @@ import argparse
 import re
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 

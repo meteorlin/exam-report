@@ -27,4 +27,4 @@
 
 ## 验收
 
-`python scripts/score.py --run runs/<ts> --report` 的检查全过：采分点合计、空答零分、得分不超过满分。
+`python scripts/score.py --batch 工作区/批次/<卷面标识> --report` 的检查全过：采分点合计、空答零分、得分不超过满分。

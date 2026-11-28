@@ -50,7 +50,7 @@
 ## 合并
 
 ```bash
-python skill/scripts/merge_answers.py --run runs/<ts> --answers answers.json
+python skill/scripts/merge_answers.py --batch 工作区/批次/<卷面标识> --answers answers.json
 ```
 
 脚本逐条校验：题号/小问存在、条目数匹配、无空串、`ambiguous` 条目不写入并列出。

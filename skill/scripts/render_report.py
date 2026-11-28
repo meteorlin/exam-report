@@ -3,7 +3,7 @@
 - 图片 base64 内嵌，样式内联，断网可读。
 - 数字全部从 scores.json 现算，并与 report.xml 的 @total/@lost、聚类可提分逐项回验。
 - 三部分顺序固定：识别提醒、结论、逐问题拆解；整份报告是连续长页，不分页。
-用法：python render_report.py --run runs/<ts> [--out 05-report/report.html]
+用法：python render_report.py --batch 工作区/批次/<卷面标识> [--out 05-report/report.html]
 退出码：0 通过；2 一致性检查失败（不静默改数）。
 """
 from __future__ import annotations
@@ -15,12 +15,17 @@ import html
 import re
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import practice_io  # noqa: E402
-from common import PROJECT_ROOT, find_run_dir, formula_html as fh, log, read_json, write_json  # noqa: E402
+from common import PROJECT_ROOT, find_batch_dir, formula_html as fh, log, read_json, write_json  # noqa: E402
 
 CSS = """
 :root{--ink:#1d1d1f;--muted:#666;--line:#d8d8dc;--bg:#fff;--accent:#b3261e;--ok:#1b5e20;--soft:#f6f6f8}
@@ -526,13 +531,13 @@ REPAIRED_LAYOUT = True
 def main() -> int:
     global paper, run_dir
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--out", default="05-report/report.html")
     ap.add_argument("--student", help="只渲染该学生的单生报告，输出到 --out")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     scores = read_json(run_dir / "03-score" / "scores.json")
     paper = read_paper(run_dir / "01-paper" / "paper.xml")
     rep_path = run_dir / "05-report" / "report.xml"
@@ -714,11 +719,17 @@ def main() -> int:
         (f"<tr><td>{html.escape(s['id'])}</td>" if multi else "<tr>")
         + f"<td class='num'>{s['total']:g}</td>"
         f"<td class='num'>{s['lost']:g}</td><td class='num'>{s['total'] / full:.1%}</td></tr>" for s in students)
+    if cls["n"] >= 3:
+        cls_line = (f"全班平均 {cls['avg']:g} 分，最高 {cls['max']:g}，"
+                    f"最低 {cls['min']:g}，样本 {cls['n']} 人。")
+    else:
+        cls_line = (f"样本 {cls['n']} 人，少于 3 人，不显示班级平均与最高最低，"
+                    f"避免从彼此的总分推人。")
     parts.append(f"""<section class="page">
 <h2 id="s2">二、结论</h2>
 <h3>总分</h3>
 <table><tr>{'<th>学生</th>' if multi else ''}<th>总分</th><th>失分</th><th>得分率</th></tr>{total_rows}</table>
-<p class="meta">全班平均 {cls['avg']:g} 分，最高 {cls['max']:g}，最低 {cls['min']:g}，样本 {cls['n']} 人。</p>
+<p class="meta">{cls_line}</p>
 <h3>按题号热力图</h3>
 <p class="small">格内为原始得分（得分/满分），颜色深浅表示得分率；红框表示该题有扣分。题号下标注该题考点编号，扣分考点另见下表。</p>
 """)

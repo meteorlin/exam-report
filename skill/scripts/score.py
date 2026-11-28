@@ -1,8 +1,8 @@
 """判分汇总：从逐空 score XML 现算总分、热力图、考点聚合，并检查分数同源与合计。
 
 用法：
-  python score.py --run runs/<ts> [--report]
-  python score.py --template --run runs/<ts> --student <姓名>   # 生成待填骨架
+  python score.py --batch 工作区/批次/<卷面标识> [--report]
+  python score.py --template --batch 工作区/批次/<卷面标识> --student <姓名>   # 生成待填骨架
 检查（任一失败退出码 2）：
   1. 每题分值合计 = 卷面满分；每空采分点 max 合计 = 该空分值。
   2. 每个空的 got 之和 = 该空得分；got <= max；空答 got=0。
@@ -16,11 +16,16 @@ import csv
 import os
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (find_run_dir, load_topic_table, log,  # noqa: E402
+from common import (find_batch_dir, load_topic_table, log,  # noqa: E402
                     resolve_topics, write_json)
 
 TOPIC_NAMES: dict[str, str] = {}
@@ -104,7 +109,7 @@ def build_template(paper_path: Path, student: str, out: Path):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--paper", default="01-paper/paper.xml")
     ap.add_argument("--student")
     ap.add_argument("--topics", default="", help="考点枚举表 CSV；不给则按 EXAM_TOPICS > run 内登记 > 项目根唯一 CSV 找")
@@ -113,7 +118,7 @@ def main() -> int:
     ap.add_argument("--report", action="store_true")
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     paper_path = run_dir / args.paper
     if args.template:
         if not args.student:

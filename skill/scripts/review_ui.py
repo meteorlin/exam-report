@@ -1,8 +1,8 @@
 """生成报告审阅页：每个可改的位置就是一个编辑框，改完导出 `.reviewpatch`。
 
 用法：
-  python review_ui.py --run runs/<ts>
-  python review_ui.py --run runs/<ts> --students 李淼,王昕
+  python review_ui.py --batch 工作区/批次/<卷面标识>
+  python review_ui.py --batch 工作区/批次/<卷面标识> --students 李淼,王昕
 
 能改三样：学生作答（转录）、得分、错因。参考答案只读。截图挂在每题右侧，
 大图、固定在视口里，滚到哪都能看见。
@@ -25,7 +25,7 @@ _ensure_runtime()
 from lxml import etree  # noqa: E402
 
 import review_store as rs  # noqa: E402
-from common import escape_html, find_run_dir, now_iso  # noqa: E402
+from common import escape_html, find_batch_dir, now_iso  # noqa: E402
 from rich_text import rich  # noqa: E402
 
 CSS = """
@@ -669,15 +669,27 @@ def toc_link(bid: str, name: str, rows: list[dict]) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--students", default="")
     ap.add_argument("--out", default="")
     ap.add_argument("--title", default="")
+    ap.add_argument("--skip", default="",
+                    help="本次不做教师校对：写跳过记录与原因（报告里不留审阅环节时用）")
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
+    if args.skip:
+        # 跳过校对必须有记录：报告生成前没有审阅页与补丁时，verify_pack 会查这份记录
+        d = run_dir / "_ui" / "review"
+        d.mkdir(parents=True, exist_ok=True)
+        payload = {"skipped": True, "reason": args.skip.strip(),
+                   "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+        (d / "skip.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2),
+                                     encoding="utf-8")
+        print(f"[跳过校对] {args.skip.strip()} → {d / 'skip.json'}")
+        return 0
     if not (run_dir / "03-score" / "scores.json").is_file():
-        print(f"[失败] 还没有判分汇总：先跑 score.py --run {run_dir}"
+        print(f"[失败] 还没有判分汇总：先跑 score.py --batch {run_dir}"
               f"（审阅页要有得分才能按失分筛）", file=sys.stderr)
         return 2
     # 学生名单：默认看归因目录；归因还没做时（出报告前的批次审阅）看识别目录

@@ -1,10 +1,10 @@
-"""网格读数落库：把主模型一次读出的格子范围写成 refine XML、裁块、出区段拼图。
+﻿"""网格读数落库：把主模型一次读出的格子范围写成 refine XML、裁块、出区段拼图。
 
 定位：`02-recognition.md` 第一步。主模型只看 `grid_page.py` 出的那一张网格图，
 一次给出每个空的格子范围；本脚本只做机械换算与裁图，不做墨迹吸附、不回看、不再调框。
 
 用法：
-  python fine_parts.py --run runs/<ts> --spec work/grids-<学生>.json [--no-crop]
+  python fine_parts.py --batch 工作区/批次/<卷面标识> --spec work/grids-<学生>.json [--no-crop]
 
 spec 每生一份，字段：
   student / page / source  必填
@@ -28,12 +28,17 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import PROJECT_ROOT, find_run_dir, log  # noqa: E402
+from common import PROJECT_ROOT, find_batch_dir, log  # noqa: E402
 
 PER_SHEET = 6
 MIN_ROWS = 3
@@ -149,12 +154,12 @@ def make_sheets(run_dir: Path, student: str, page: int, section: str,
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", required=True)
+    ap.add_argument("--batch", "--run", dest="batch", default="", help="批次目录或批次名；不给就用工作区里唯一的批次")
     ap.add_argument("--spec", required=True)
     ap.add_argument("--no-crop", action="store_true", help="只写 XML 与拼图，不裁块")
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     spec_path = Path(args.spec)
     if not spec_path.is_absolute():
         spec_path = run_dir / args.spec if (run_dir / args.spec).exists() else Path(args.spec)
@@ -196,7 +201,7 @@ def main() -> int:
         if not args.no_crop:
             proc = subprocess.run(
                 [sys.executable, str(Path(__file__).with_name("crop.py")), "refine",
-                 "--run", str(run_dir),
+                 "--batch", str(run_dir),
                  "--xml", str(Path("02-scan") / student / f"refine-part-{section}.xml")],
                 capture_output=True, text=True, encoding="utf-8", errors="replace")
             warns = [ln.strip() for ln in (proc.stdout + proc.stderr).splitlines()

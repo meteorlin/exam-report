@@ -1,15 +1,21 @@
 """从学生答题卡照片检测印刷横线/竖线，作为每页自动版面的候选线，不依赖模板。
 
 用法：
-  python detect_layout.py --image <page.jpg> --out runs/<ts>/work/layout-p2.json
+  python detect_layout.py --image <page.jpg> --out 工作区/批次/<卷面标识>/work/layout-p2.json
 
 输出每条线的 y/x、长度、覆盖率；后续把题号/空号吸附到这些线。
 """
 from __future__ import annotations
+import sys
 
 import argparse
 import json
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 import numpy as np
 from PIL import Image, ImageOps

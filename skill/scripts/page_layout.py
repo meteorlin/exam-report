@@ -9,12 +9,12 @@
 ```bash
 # 答题卡：版面区域 + 横带 + 拼图 + 图形块
 python skill/scripts/page_layout.py answer \
-  --image data/答题情况/<年份>/<学生>/2.jpg --out runs/<ts>/02-scan/<学生>/layout-p2 \
+  --image data/答题情况/<年份>/<学生>/2.jpg --out 工作区/批次/<卷面标识>/02-scan/<学生>/layout-p2 \
   --student <学生> --page 2
 
 # 卷面：版面区域 + 题目区 + 图表候选
 python skill/scripts/page_layout.py paper \
-  --image data/试题/<年份>/2.jpg --out runs/<ts>/01-paper/layout-p2 --page 2
+  --image data/试题/<年份>/2.jpg --out 工作区/批次/<卷面标识>/01-paper/layout-p2 --page 2
 
 # 只跑版面检测
 python skill/scripts/page_layout.py detect --image <img> --out <dir>
@@ -63,6 +63,10 @@ def _ensure_deps() -> None:
 
 
 _ensure_deps()
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 import numpy as np  # noqa: E402
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps  # noqa: E402

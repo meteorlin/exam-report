@@ -4,7 +4,7 @@
 整页叠框回看后，用本脚本把「哪些块有疑虑、怎么裁的」落成 `verify/page<N>.xml`。
 
 用法：
-  python pack_verify.py --run runs/<ts> --student <姓名> --page 1 \
+  python pack_verify.py --batch 工作区/批次/<卷面标识> --student <姓名> --page 1 \
       [--decisions work/decisions-<学生>-p<页>.json]
 
 decisions 可选，形如：
@@ -32,7 +32,7 @@ _ensure_runtime()
 
 from lxml import etree  # noqa: E402
 
-from common import find_run_dir, log  # noqa: E402
+from common import find_batch_dir, log  # noqa: E402
 
 KIND_OF_FLAG = {"missing": "missing", "cut": "structure", "ambiguous": "char"}
 
@@ -51,12 +51,12 @@ def paper_order(run_dir: Path) -> tuple[list[str], dict[str, str]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--student", required=True)
     ap.add_argument("--page", type=int, required=True)
     ap.add_argument("--decisions")
     args = ap.parse_args()
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
 
     decisions: dict[str, dict] = {}
     if args.decisions:

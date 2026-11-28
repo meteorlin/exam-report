@@ -4,10 +4,10 @@
 
 ```bash
 # 阶段审计：每一关都跑一遍，有偏差就退出码 2，并给出去哪一步改
-python skill/scripts/watchdog.py --run runs/<ts> --audit --stage 2
+python skill/scripts/watchdog.py --batch 工作区/批次/<卷面标识> --audit --stage 2
 
 # 常驻心跳：产物缺失、冻结后被改动就报警，进程不自行退出
-python skill/scripts/watchdog.py --run runs/<ts> --interval 5
+python skill/scripts/watchdog.py --batch 工作区/批次/<卷面标识> --interval 5
 ```
 
 审计只看文件与规则，不看主链路的解释：输入有没有登记、卷面结构合不合分、
@@ -34,8 +34,9 @@ _ensure_runtime()
 
 from lxml import etree  # noqa: E402
 
-from common import (DATA_DIR, PROJECT_ROOT, SCHEMA_DIR, find_run_dir, now_iso, read_json,
+from common import (DATA_DIR, PROJECT_ROOT, SCHEMA_DIR, find_batch_dir, now_iso, read_json,
                     sha256_file)  # noqa: E402
+import workspace as ws  # noqa: E402
 from validate_xml import validate_one  # noqa: E402
 
 REQUIRED = [
@@ -74,7 +75,7 @@ def audit(run_dir: Path, upto: str = "6") -> list[dict]:
     inp = run_dir / "01-paper" / "inputs.json"
     if not inp.is_file():
         add("0b", "输入未登记", "缺 01-paper/inputs.json",
-            "先跑 ingest.py --run <run> --paper-source <卷面> --scan-source <答题卡目录>")
+            "先跑 ingest.py --batch <卷面标识> --paper-source <卷面> --scan-source <答题卡目录>")
         return devs
     try:
         inputs = read_json(inp)
@@ -91,12 +92,79 @@ def audit(run_dir: Path, upto: str = "6") -> list[dict]:
     if not (run_dir / "00-run.log").is_file():
         add("0b", "没有运行日志", "缺 00-run.log", "重跑 ingest.py，各脚本会自动追加")
 
+    # 0b 执行前确认：清单必须是用户逐项确认过的
+    pf = run_dir / "00-preflight.json"
+    if not pf.is_file():
+        add("0b", "没有执行前确认", "缺 00-preflight.json",
+            "先跑 preflight.py --paper <卷面> --scan <答题卡目录>，把清单给用户确认后再 --confirm")
+    else:
+        try:
+            pf_data = read_json(pf)
+            if pf_data.get("status") != "confirmed":
+                add("0b", "执行前确认还没落定", f"status={pf_data.get('status')}",
+                    "把清单给用户逐项确认，确认后带 --confirm 重跑 preflight.py")
+            elif not (pf_data.get("engine_ready") or pf_data.get("engine", {}).get("layout", {}).get("ready")):
+                note = "；".join(pf_data.get("notes") or []) or "清单里未写明原因"
+                add("0b", "执行前确认时引擎未就绪", note,
+                    "说明本次只做纯文本建库；一旦要识别答题卡，先补齐版面引擎与 OCR")
+        except Exception as exc:  # noqa: BLE001
+            add("0b", "执行前确认不可解析", str(exc), "重跑 preflight.py，不要手改该文件")
+
+    # 0b 确认必须早于开工：01/02 的第一批产物不能早于 confirmed_at
+    if pf.is_file():
+        try:
+            from datetime import datetime
+            confirmed_at = read_json(pf).get("confirmed_at") or ""
+            ts = datetime.strptime(confirmed_at, "%Y-%m-%dT%H:%M:%S%z").timestamp()
+            firsts = [p for p in [run_dir / "01-paper" / "paper.xml"]
+                      if p.is_file()]
+            scan = run_dir / "02-scan"
+            if scan.is_dir():
+                firsts += [p for p in scan.rglob("checklist-p*.json")][:1]
+                firsts += [p for p in scan.rglob("read-p*.json")][:1]
+            early = [p for p in firsts if p.stat().st_mtime < ts - 120]
+            if early:
+                add("0b", "确认发生在开工之后",
+                    f"确认时间 {confirmed_at}，但 {early[0].relative_to(run_dir)} 更早",
+                    "先跑 preflight.py 把清单给用户，确认并 --confirm 之后再写 01-paper、再跑 02；"
+                    "本批要重新按顺序走一遍")
+        except ValueError:
+            add("0b", "确认时间不可解析", f"confirmed_at={read_json(pf).get('confirmed_at')!r}",
+                "重跑 preflight.py --confirm，不要手改时间")
+
+    # 0b 批次清单：这次执行用了哪份卷面、哪份题库、哪份考点表
+    man = run_dir / "00-manifest.json"
+    if not man.is_file():
+        add("0b", "没有批次清单", "缺 00-manifest.json",
+            "重跑 ingest.py，它会写清单（卷面/题库/考点表与哈希）")
+    else:
+        try:
+            man_data = read_json(man)
+            if not (man_data.get("topics") or {}).get("path"):
+                add("0b", "清单里没有考点枚举表", "topics.path 为空",
+                    "确认 preflight 或 ingest 时给了考点表：--topics 工作区/知识点/考点枚举表.csv")
+        except Exception as exc:  # noqa: BLE001
+            add("0b", "批次清单不可解析", str(exc), "重跑 ingest.py，不要手改 00-manifest.json")
+
     # 1 试卷结构
     if "1" in limits:
         paper = run_dir / "01-paper" / "paper.xml"
         if not paper.is_file():
             add("1", "试卷结构缺失", "缺 01-paper/paper.xml", "按 01-paper.md 写 paper.xml")
         else:
+            # 卷面资产：同一份卷子的第二个班复用它；批次的卷面改了却没重新发布，要拦
+            asset_id = ws.paper_id_of_batch(run_dir.name)
+            asset_paper = ws.paper_dir(asset_id) / "paper.xml"
+            if asset_paper.is_file():
+                if sha256_file(asset_paper) != sha256_file(paper):
+                    add("1", "卷面资产与批次不一致",
+                        f"{asset_id} 的资产哈希与 {run_dir.name}/01-paper/paper.xml 不同",
+                        "改完试卷结构后跑 paper_asset.py --publish --batch "
+                        f"{run_dir.name}，再重跑 02 之后依赖卷面的阶段")
+            else:
+                add("1", "卷面还没发布成资产", f"缺 工作区/试卷/{asset_id}/paper.xml",
+                    f"跑 paper_asset.py --publish --batch {run_dir.name}，"
+                    "下一个班才能直接复用这份卷面", False)
             errs = validate_one(paper, SCHEMA_DIR)
             for e in errs[:3]:
                 add("1", "试卷结构不合 schema", e, "按 schema 改 paper.xml，不要手写兜底")
@@ -212,65 +280,86 @@ def audit(run_dir: Path, upto: str = "6") -> list[dict]:
     if "2" in limits:
         scan = run_dir / "02-scan"
         p0_reads = sorted(scan.glob("*/read-p*.json")) if scan.exists() else []
-        if p0_reads:
-            for rp in p0_reads:
-                stu = rp.parent.name
+        checklists = sorted(scan.glob("*/blocks-p*/checklist-p*.json")) if scan.exists() else []
+        bands = sorted(scan.glob("*/layout-p*/bands.json")) if scan.exists() else []
+        if checklists:
+            # 现行清单式链路：每页一张 checklist，读数、覆盖、复核、截图都围着它查
+            for chk in checklists:
+                stu = chk.parents[1].name
                 try:
-                    pg = int(rp.stem.split("-p")[-1])
+                    pg = int(chk.parent.name.rsplit("-p", 1)[-1])
                 except ValueError:
                     pg = 0
-                cov = rp.parent / f"coverage-p{pg}.json"
-                if not cov.is_file():
-                    add("2", "缺覆盖对账", f"{stu} 第{pg}页 缺 coverage-p{pg}.json",
-                        "跑 read_store.py 生成覆盖对账")
-                else:
-                    c = read_json(cov)
-                    if not c.get("ok"):
-                        add("2", "清单覆盖未通过",
-                            f"{stu} 第{pg}页 {c.get('errors') or c.get('needs_human')}",
-                            "补齐缺失空号或裁决待复核项")
-                chk = rp.parent / f"blocks-p{pg}" / f"checklist-p{pg}.json"
+                if not (scan / stu / f"layout-p{pg}" / "regions.json").is_file():
+                    add("2", "缺 Layout 区域", f"{stu} 第{pg}页 缺 layout-p{pg}/regions.json",
+                        "跑 page_layout.py detect --image <页图> --out 02-scan/<学生>/layout-p<页>")
+                if not (scan / stu / f"ocr-p{pg}" / "ocr.json").is_file():
+                    add("2", "缺 OCR", f"{stu} 第{pg}页 缺 ocr-p{pg}/ocr.json",
+                        "跑 ocr_page.py --image <页图> --out 02-scan/<学生>/ocr-p<页>")
                 try:
                     cross = read_json(chk).get("crosscheck") or {}
                     if cross.get("ok") is not True:
                         add("2", "Layout 交叉未通过", f"{stu} 第{pg}页",
                             f"看 checklist 的 crosscheck：{cross}")
                 except Exception:  # noqa: BLE001
-                    add("2", "缺 Layout 交叉", f"{stu} 第{pg}页 缺 checklist-p{pg}.json",
-                        "重跑 page_blocks.py --regions")
-                v = rp.parent / "verify" / f"page{pg}.xml"
-                if not v.is_file():
-                    add("2", "没有复核记录", f"{stu} 第{pg}页 缺 verify/page{pg}.xml",
-                        "跑 read_store.py")
+                    add("2", "Layout 交叉不可解析", f"{stu} 第{pg}页 {chk.name}",
+                        "重跑 page_blocks.py")
+                rp = scan / stu / f"read-p{pg}.json"
+                if not rp.is_file():
+                    add("2", "缺规范读数", f"{stu} 第{pg}页 缺 read-p{pg}.json",
+                        "两遍独立读数后跑 read_store.py")
                 else:
-                    try:
-                        vroot = etree.parse(str(v)).getroot()
-                        compared = vroot.find("meta").get("compared") or ""
-                        pending = [it.get("id") for it in vroot.findall("items/item")
-                                   if (it.findtext("decision") or "") in ("needs-human",
-                                                                          "recheck-crop")]
-                    except Exception:  # noqa: BLE001
-                        compared, pending = "", []
-                    if compared != "pass1-vs-pass2":
-                        add("2", "复核不是两遍比出来的", f"{stu} 第{pg}页 compared={compared}",
-                            "补第二遍读数后重跑 read_store.py")
-                    for pid in pending[:5]:
-                        add("2", "复核有未决块", f"{stu} 第{pg}页 {pid} 未裁决",
-                            "看题块图裁决，改读数后重跑 read_store.py")
-                parts = rp.parent / "parts.json"
-                if not parts.is_file():
-                    add("2", "缺题块截图映射", f"{stu} 第{pg}页 缺 parts.json", "跑 read_store.py")
-                else:
-                    try:
-                        for bid, rel in read_json(parts).items():
-                            if not (run_dir / rel).is_file():
-                                add("2", "题块截图缺失", f"{stu} 第{pg}页 {bid} -> {rel}",
-                                    "重跑 page_blocks.py 与 read_store.py")
-                                break
-                    except Exception:  # noqa: BLE001
-                        add("2", "题块截图映射不可解析", f"{stu} 第{pg}页 parts.json",
-                            "重跑 read_store.py")
-            # 清单式读数不走旧横带检查
+                    cov = scan / stu / f"coverage-p{pg}.json"
+                    if not cov.is_file():
+                        add("2", "缺覆盖对账", f"{stu} 第{pg}页 缺 coverage-p{pg}.json",
+                            "跑 read_store.py 生成覆盖对账")
+                    else:
+                        c = read_json(cov)
+                        if not c.get("ok"):
+                            add("2", "清单覆盖未通过",
+                                f"{stu} 第{pg}页 {c.get('errors') or c.get('needs_human')}",
+                                "补齐缺失空号或裁决待复核项")
+                    v = scan / stu / "verify" / f"page{pg}.xml"
+                    if not v.is_file():
+                        add("2", "没有复核记录", f"{stu} 第{pg}页 缺 verify/page{pg}.xml",
+                            "跑 read_store.py")
+                    else:
+                        try:
+                            vroot = etree.parse(str(v)).getroot()
+                            compared = vroot.find("meta").get("compared") or ""
+                            pending = [it.get("id") for it in vroot.findall("items/item")
+                                       if (it.findtext("decision") or "") in ("needs-human",
+                                                                              "recheck-crop")]
+                        except Exception:  # noqa: BLE001
+                            compared, pending = "", []
+                        if compared != "pass1-vs-pass2":
+                            add("2", "复核不是两遍比出来的",
+                                f"{stu} 第{pg}页 compared={compared}",
+                                "补第二遍读数后重跑 read_store.py")
+                        for pid in pending[:5]:
+                            add("2", "复核有未决块", f"{stu} 第{pg}页 {pid} 未裁决",
+                                "看题块图裁决，改读数后重跑 read_store.py")
+                    parts = scan / stu / "parts.json"
+                    if not parts.is_file():
+                        add("2", "缺题块截图映射", f"{stu} 第{pg}页 缺 parts.json",
+                            "跑 read_store.py")
+                    else:
+                        try:
+                            for bid, rel in read_json(parts).items():
+                                if not (run_dir / rel).is_file():
+                                    add("2", "题块截图缺失", f"{stu} 第{pg}页 {bid} -> {rel}",
+                                        "重跑 page_blocks.py 与 read_store.py")
+                                    break
+                        except Exception:  # noqa: BLE001
+                            add("2", "题块截图映射不可解析", f"{stu} 第{pg}页 parts.json",
+                                "重跑 read_store.py")
+                if not (scan / stu / f"overlay-p{pg}.png").is_file():
+                    add("2", "没有整页叠框回看", f"{stu} 第{pg}页 缺 overlay-p{pg}.png",
+                        "跑 overlay_boxes.py，看完再往下")
+            students = {}
+        elif not bands:
+            add("2", "识别还没开始", "02-scan 下既没有 checklist-p*.json 也没有 bands.json",
+                "按 02-recognition 依次跑 page_layout.py detect、ocr_page.py、page_blocks.py")
             students = {}
         for stu, entry in students.items():
             pages = entry.get("pages") or []
@@ -368,7 +457,7 @@ def audit(run_dir: Path, upto: str = "6") -> list[dict]:
     if "3" in limits:
         scores = run_dir / "03-score" / "scores.json"
         if not scores.is_file():
-            add("3", "判分汇总缺失", "缺 03-score/scores.json", "跑 score.py --run <run> --report")
+            add("3", "判分汇总缺失", "缺 03-score/scores.json", "跑 score.py --batch <卷面标识> --report")
         else:
             try:
                 data = read_json(scores)
@@ -416,12 +505,9 @@ def audit(run_dir: Path, upto: str = "6") -> list[dict]:
                 add("4", "聚类可提分不等于失分", f"{stu} 聚类合计 {lost_sum:g}，失分 {s.get('lost')}",
                     "按逐空失分重算 cluster@lost")
             # P0：引自题库且题库该题有图的，配题必须带图
-            bank_raw = os.environ.get("EXAM_BANK") or ""
-            bank = Path(bank_raw) if bank_raw else None
+            bank = ws.resolve_bank(None)
             bank_fig: dict[tuple[str, str], int] = {}
-            if bank is not None and not bank.is_absolute():
-                bank = (Path.cwd() / bank).resolve()
-            if bank is not None and bank.is_dir():
+            if bank is not None:
                 for yp in sorted(bank.glob("*/paper.xml")):
                     try:
                         broot = etree.parse(str(yp)).getroot()
@@ -463,13 +549,21 @@ def audit(run_dir: Path, upto: str = "6") -> list[dict]:
                 if not (c.get("topics") or "").strip():
                     add("4", "聚类没有知识点", f"{stu} 聚类「{name}」", "补 cluster@topics")
 
-            # 配题应优先题库：题库可用却全部自编，按偏差处理
+            # 配题应优先题库：题库可用却全部自编，按偏差处理。
+            # 两种例外：①题库是空的（没有一册 paper.xml），本来就没有题可配；
+            # ②题库里只有本卷这一册（各册 paper.xml 与本卷同哈希），没有他卷题可配。
             variants = [it.get("variant") or "" for it in aroot.findall("items/item")]
             if bank is not None and bank.is_dir() and variants and all(
                     v.startswith("自编") for v in variants):
-                add("4", "配题未优先题库",
-                    f"{stu} 全部 {len(variants)} 条变式都是自编",
-                    "按考点在题库找同考点同题型题；确实没有才自编并在 gap 写明")
+                own = run_dir / "01-paper" / "paper.xml"
+                own_hash = sha256_file(own) if own.is_file() else ""
+                bank_papers = sorted(bank.glob("*/paper.xml"))
+                bank_is_own = bool(own_hash) and bool(bank_papers) and all(
+                    sha256_file(p) == own_hash for p in bank_papers)
+                if bank_papers and not bank_is_own:
+                    add("4", "配题未优先题库",
+                        f"{stu} 全部 {len(variants)} 条变式都是自编",
+                        "按考点在题库找同考点同题型题；确实没有才自编并在 gap 写明")
 
     # 5 报告
     if "5" in limits:
@@ -539,7 +633,7 @@ def run_audit(run_dir: Path, upto: str) -> int:
 
 
 def heartbeat(args) -> int:
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     log_path = run_dir / args.log
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -582,14 +676,14 @@ def heartbeat(args) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--audit", action="store_true", help="一次性阶段审计")
     ap.add_argument("--stage", default="6", choices=STAGES, help="审计到哪个阶段")
     ap.add_argument("--interval", type=float, default=5, help="心跳间隔（常驻模式）")
     ap.add_argument("--freeze", default="06-review/freeze.json")
     ap.add_argument("--log", default="06-review/watchdog.log")
     args = ap.parse_args()
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     if args.audit:
         return run_audit(run_dir, args.stage)
     return heartbeat(args)

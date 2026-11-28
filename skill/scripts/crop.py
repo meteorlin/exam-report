@@ -1,11 +1,11 @@
 """裁剪工具：按格子/四边形从原图裁块、摆正、收紧空白、检查块尺寸上限。
 
 用法：
-  python crop.py refine --run runs/<ts> --xml 02-scan/<姓名>/refine-p1.xml [--check]
-  python crop.py parts --run runs/<ts> --xml 02-scan/<姓名>/refine-p1.xml
-  python crop.py grid --image <page.jpg> --out runs/<ts>/work/grid-3.png --step 100
-  python crop.py preview --image <img> --bbox "x y w h" --out runs/<ts>/work/preview.png [--scale 2]
-  python crop.py sheet --dir 02-scan/<姓名>/blocks --out runs/<ts>/work/sheet.png
+  python crop.py refine --batch 工作区/批次/<卷面标识> --xml 02-scan/<姓名>/refine-p1.xml [--check]
+  python crop.py parts --batch 工作区/批次/<卷面标识> --xml 02-scan/<姓名>/refine-p1.xml
+  python crop.py grid --image <page.jpg> --out 工作区/批次/<卷面标识>/work/grid-3.png --step 100
+  python crop.py preview --image <img> --bbox "x y w h" --out 工作区/批次/<卷面标识>/work/preview.png [--scale 2]
+  python crop.py sheet --dir 02-scan/<姓名>/blocks --out 工作区/批次/<卷面标识>/work/sheet.png
 
 规矩：
 - 坐标按未旋转的原图量，原图裁、裁完再摆正；不在旋转后的画布上裁。
@@ -18,13 +18,18 @@ import argparse
 import json
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 from PIL import Image, ImageDraw, ImageOps
 from quad_crop import perspective_coeffs
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import PROJECT_ROOT, find_run_dir, log, parse_bbox  # noqa: E402
+from common import PROJECT_ROOT, find_batch_dir, log, parse_bbox  # noqa: E402
 
 SHORT_MAX = 400
 LONG_MAX = 1200
@@ -105,7 +110,7 @@ def ink_geometry(im: Image.Image, thresh: int | None = None):
 
 
 def cmd_refine(args) -> int:
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     xml_path = Path(args.xml)
     if not xml_path.is_absolute():
         xml_path = run_dir / xml_path
@@ -217,7 +222,7 @@ def cmd_refine(args) -> int:
 
 def cmd_parts(args) -> int:
     """按 refine 里的 part 分数把块再切成逐空小图，供报告逐空取证。"""
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     xml_path = Path(args.xml)
     if not xml_path.is_absolute():
         xml_path = run_dir / xml_path
@@ -321,7 +326,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     r = sub.add_parser("refine")
-    r.add_argument("--run")
+    r.add_argument("--batch", "--run", dest="batch")
     r.add_argument("--xml", required=True)
     r.add_argument("--thresh", type=int, default=215)
     r.add_argument("--pad", type=int, default=8)
@@ -331,7 +336,7 @@ def main() -> int:
     r.set_defaults(func=cmd_refine)
 
     pp = sub.add_parser("parts")
-    pp.add_argument("--run")
+    pp.add_argument("--batch", "--run", dest="batch")
     pp.add_argument("--xml", required=True)
     pp.add_argument("--thresh", type=int, default=215)
     pp.add_argument("--pad", type=int, default=6)

@@ -1,7 +1,7 @@
 """把错题块单独放大拼成核对图，供第二遍独立复读。
 
 用法：
-  python skill/scripts/recheck_blocks.py --run runs/<ts> [--student <学生>] [--scale 3]
+  python skill/scripts/recheck_blocks.py --batch 工作区/批次/<卷面标识> [--student <学生>] [--scale 3]
 
 为什么要这一步：
   识别只做一遍，整页叠框与 pack_verify 只能查出「裁到邻行、漏空、串行」，查不出
@@ -29,7 +29,7 @@ _ensure_runtime()
 
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
-from common import find_run_dir, read_json  # noqa: E402
+from common import find_batch_dir, read_json  # noqa: E402
 
 MAX_H = 1500          # 单张核对图的最大高度（像素）
 LABEL_W = 250         # 左侧空号栏宽度
@@ -97,11 +97,11 @@ def build(run_dir: Path, student: str, wrong: list[str], scale: float) -> list[P
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--student", help="只出该学生的核对图；不给则出全部学生")
     ap.add_argument("--scale", type=float, default=3.0, help="放大倍数，默认 3")
     args = ap.parse_args()
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
 
     scores_path = run_dir / "03-score" / "scores.json"
     if not scores_path.is_file():

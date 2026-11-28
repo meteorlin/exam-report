@@ -3,7 +3,7 @@
 ## 单独运行
 
 前置：`01-paper/paper.xml` 与至少一个区段转录 `transcribe-section-*.xml`；`verify` 里有未决块时先裁决再判分。
-命令：`score.py --run runs/<ts> --report`。只放一个学生的 `score.xml` 时，汇总只统计该生。
+命令：`score.py --batch 工作区/批次/<卷面标识> --report`。只放一个学生的 `score.xml` 时，汇总只统计该生。
 考点名来自考点枚举表：`--topics <csv>`、`EXAM_TOPICS`、run 内 `00-topics.json` 登记，或项目根唯一的考点表 CSV；都没有时只显示编号，不报错。
 产出：`03-score/<姓名>/score.xml`、`scores.json`。
 下游：04 归因与 05 报告都以 `scores.json` 为准。
@@ -25,7 +25,7 @@
 ## 汇总
 
 ```
-python skill/scripts/score.py --run runs/<ts> --report
+python skill/scripts/score.py --batch 工作区/批次/<卷面标识> --report
 ```
 
 产出 `03-score/scores.json`、`heatmap.csv`、`topics.csv`。
@@ -35,7 +35,7 @@ python skill/scripts/score.py --run runs/<ts> --report
 判分定稿前，把每个错空的小图单独放大再看一遍，与转录文本逐条比对：
 
 ```
-python skill/scripts/recheck_blocks.py --run runs/<ts>
+python skill/scripts/recheck_blocks.py --batch 工作区/批次/<卷面标识>
 ```
 
 只看错题块，不看整页，也不看参考答案。整页叠框与 `pack_verify` 只能查出裁到邻行、漏空、串行，查不出「字读错」「划掉的笔迹被当成作答」「两个选项并成一项」，本环节是唯一的拦截点。

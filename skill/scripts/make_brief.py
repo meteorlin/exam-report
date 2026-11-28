@@ -4,7 +4,7 @@
 只看这一份任务书，避免每个区段重复读整套文档。
 
 用法：
-  python make_brief.py --run runs/<ts> --student <姓名> --page <页> --section <choice|17|18|...>
+  python make_brief.py --batch 工作区/批次/<卷面标识> --student <姓名> --page <页> --section <choice|17|18|...>
 
 产出：
   work/brief-<学生>-p<页>-<区段>.md
@@ -14,11 +14,16 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import find_run_dir  # noqa: E402
+from common import find_batch_dir  # noqa: E402
 
 
 def blanks_of(run: Path, student: str, page: int, section: str) -> list[str]:
@@ -37,12 +42,12 @@ def blanks_of(run: Path, student: str, page: int, section: str) -> list[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--student", required=True)
     ap.add_argument("--page", type=int, required=True)
     ap.add_argument("--section", required=True)
     args = ap.parse_args()
-    run = find_run_dir(args.run)
+    run = find_batch_dir(args.batch)
     blanks = blanks_of(run, args.student, args.page, args.section)
     sheets = sorted((run / "work" / "sheets").glob(f"{args.student}-p{args.page}-{args.section}-*.png"))
     out = run / "work" / f"brief-{args.student}-p{args.page}-{args.section}.md"

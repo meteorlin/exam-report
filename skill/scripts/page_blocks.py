@@ -1,4 +1,4 @@
-"""把 OCR 行变成子空候选、题块与空号清单，供 02 逐块读数使用。
+﻿"""把 OCR 行变成子空候选、题块与空号清单，供 02 逐块读数使用。
 
 模型不参与定位：子空候选来自 OCR 标签行，题块边界来自 OCR 题号行，
 空号清单来自 paper.xml。脚本只做确定性解析与裁图；候选不写跨页坐标。
@@ -6,12 +6,12 @@
 用法：
 
 ```bash
-python skill/scripts/page_blocks.py --run runs/<ts> --student <学生> --page 1 \
+python skill/scripts/page_blocks.py --batch 工作区/批次/<卷面标识> --student <学生> --page 1 \
   --image data/答题情况/2025/<学生>/1.jpg \
-  --ocr runs/<ts>/02-scan/<学生>/ocr-p1/ocr.json \
-  --regions runs/<ts>/02-scan/<学生>/layout-p1/regions.json \
-  --paper runs/<ts>/01-paper/paper.xml \
-  --out runs/<ts>/02-scan/<学生>/blocks-p1
+  --ocr 工作区/批次/<卷面标识>/02-scan/<学生>/ocr-p1/ocr.json \
+  --regions 工作区/批次/<卷面标识>/02-scan/<学生>/layout-p1/regions.json \
+  --paper 工作区/批次/<卷面标识>/01-paper/paper.xml \
+  --out 工作区/批次/<卷面标识>/02-scan/<学生>/blocks-p1
 ```
 
 产出：`checklist-p1.json`（含 `subblanks`、`items`、`crosscheck`）、`blocks.json`、`blocks/q<题号>.png`。
@@ -25,6 +25,11 @@ import re
 import sys
 import unicodedata
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from PIL import Image, ImageOps
 
@@ -143,7 +148,7 @@ def crop_block(img: Image.Image, y0: int, y1: int, out: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", required=True)
+    ap.add_argument("--batch", "--run", dest="batch", default="", help="批次目录或批次名；不给就用工作区里唯一的批次")
     ap.add_argument("--student", required=True)
     ap.add_argument("--page", type=int, required=True)
     ap.add_argument("--image", required=True)

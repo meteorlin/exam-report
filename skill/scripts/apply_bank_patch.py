@@ -1,8 +1,8 @@
 """把老师导出的 bank-patch 落到题库上。
 
 用法：
-  python apply_bank_patch.py --bank runs/<ts>/bank --patch x.bankpatch --check
-  python apply_bank_patch.py --bank runs/<ts>/bank --patch x.bankpatch --write
+  python apply_bank_patch.py --bank 工作区/题库 --patch x.bankpatch --check
+  python apply_bank_patch.py --bank 工作区/题库 --patch x.bankpatch --write
 
 `--check` 只做结构校验与三方合并，打印逐条结论，不写盘。
 `--write` 先备份受影响文件，再写盘、跑 validate_xml 与 bank_check；
@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import workspace as ws  # noqa: E402
 from bootstrap import ensure as _ensure_runtime  # noqa: E402
 
 _ensure_runtime()
@@ -112,7 +113,7 @@ def _run_gate(cmd: list[str]) -> tuple[int, str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bank", required=True, help="题库根目录，例如 runs/<ts>/bank")
+    ap.add_argument("--bank", default="", help="题库根目录，默认 工作区/题库")
     ap.add_argument("--patch", required=True, help="老师导出的 .bankpatch")
     ap.add_argument("--check", action="store_true", help="只校验与预览，不写盘")
     ap.add_argument("--write", action="store_true", help="落盘并跑闸门")
@@ -124,7 +125,10 @@ def main() -> int:
         print("必须且只能指定 --check 或 --write", file=sys.stderr)
         return 2
 
-    bank = Path(args.bank).resolve()
+    bank = ws.resolve_bank(args.bank or None)
+    if bank is None:
+        print(f"[失败] 题库目录不存在：{args.bank or ws.bank_dir()}", file=sys.stderr)
+        return 2
     if not bank.is_dir():
         print(f"[失败] 题库目录不存在：{bank}", file=sys.stderr)
         return 2

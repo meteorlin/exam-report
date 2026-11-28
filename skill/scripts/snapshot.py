@@ -1,6 +1,6 @@
 """运行环境快照：schema 版本、原始像素、每阶段耗时、subagent 编号与并发数、峰值内存。
 
-用法：python snapshot.py --run runs/<ts> [--subagents "id1,id2"] [--concurrency 2]
+用法：python snapshot.py --batch 工作区/批次/<卷面标识> [--subagents "id1,id2"] [--concurrency 2]
 输出：00-run-summary.json，并把摘要追加到 00-run.log（冻结前最后一条）。
 """
 from __future__ import annotations
@@ -8,20 +8,25 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import find_run_dir, log, now_iso, read_json, write_json  # noqa: E402
+from common import find_batch_dir, log, now_iso, read_json, write_json  # noqa: E402
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--subagents", default="")
     ap.add_argument("--concurrency", type=int, default=0)
     args = ap.parse_args()
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
 
     env = read_json(run_dir / "00-env.json")
     inputs = read_json(run_dir / "01-paper" / "inputs.json")

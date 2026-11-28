@@ -1,8 +1,8 @@
 """生成题库页面：只读浏览，或带导出按钮的编辑页。
 
 用法：
-  python bank_ui.py --bank runs/<ts>/bank                      # 只读浏览
-  python bank_ui.py --bank runs/<ts>/bank --mode edit           # 编辑页，导出 .bankpatch
+  python bank_ui.py --bank 工作区/题库                      # 只读浏览
+  python bank_ui.py --bank 工作区/题库 --mode edit           # 编辑页，导出 .bankpatch
 
 只读页把所有内容与图片内联，断网可看、可转发。编辑页同样自包含，但带
 session_id 与指纹：老师改完导出补丁，页面自锁，agent 收下后重新生成一页。
@@ -20,6 +20,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import workspace as ws  # noqa: E402
 from bootstrap import ensure as _ensure_runtime  # noqa: E402
 
 _ensure_runtime()
@@ -981,7 +982,7 @@ def touch_state(bank: Path, session: str, phase: str, page: Path, snapshot_id: s
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bank", required=True)
+    ap.add_argument("--bank", default="", help="题库目录，默认 工作区/题库")
     ap.add_argument("--filter", default="", help="topic=T03,year=2025；多个值用 | 并列")
     ap.add_argument("--student", default="", help="只用于在页头标注学生数据提示")
     ap.add_argument("--mode", default="readonly", choices=["readonly", "edit"])
@@ -990,7 +991,10 @@ def main() -> int:
     ap.add_argument("--session", default="", help="编辑模式复用某个 session（重出同一页时用）")
     args = ap.parse_args()
 
-    bank = Path(args.bank).resolve()
+    bank = ws.resolve_bank(args.bank or None)
+    if bank is None:
+        print(f"[失败] 题库目录不存在：{args.bank or ws.bank_dir()}", file=sys.stderr)
+        return 2
     if not bank.is_dir():
         print(f"[失败] 题库目录不存在：{bank}", file=sys.stderr)
         return 2

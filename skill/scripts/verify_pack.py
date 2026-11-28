@@ -1,6 +1,6 @@
 """交付前自检汇总：把可机器判定的判据一次性跑完，生成评审包。
 
-用法：python verify_pack.py --run runs/<ts>
+用法：python verify_pack.py --batch 工作区/批次/<卷面标识>
 输出：06-review/packet.json、06-review/packet.md
 阻断项（任一失败退出码 2）：产物缺失、xsd 失败、分数不同源、报告引用外部资源、
 报告不是单文件、错题缺截图、受限路径泄漏、冻结后改动、耗时超限。
@@ -14,12 +14,18 @@ import os
 import re
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (DATA_DIR, PROJECT_ROOT, SCHEMA_DIR, find_run_dir, load_topic_table,  # noqa: E402
+from common import (DATA_DIR, PROJECT_ROOT, SCHEMA_DIR, find_batch_dir, load_topic_table,  # noqa: E402
                     now_iso, read_json, resolve_topics, sha256_file, write_json)
+import workspace as ws  # noqa: E402
 from validate_xml import validate_one  # noqa: E402
 from crop import ink_bands  # noqa: E402
 from PIL import Image  # noqa: E402
@@ -43,14 +49,14 @@ def _resolve_any(rel: str, bases: list[Path]) -> Path | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--bank", default="",
                     help="用户提供的题库目录（也可用 EXAM_BANK 指定）；配题带图与来源检查用，不给就跳过")
     ap.add_argument("--topics", default="",
                     help="考点枚举表 CSV（也可用 EXAM_TOPICS 指定）；用于核对聚类是否落在同一知识板块")
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     checks: list[dict] = []
 
     def add(name: str, ok: bool, detail: str = "", blocking: bool = True):
@@ -123,10 +129,18 @@ def main() -> int:
     else:
         add("报告检查", False, "缺 05-report/report.html 或 05-report/<姓名>/report.html")
 
-    # 5b) 报告卡片：设问里只应留目标空的横线，其余都该预填成参考答案
+    # 5b) 报告卡片：设问里只应留目标空的横线，其余都该预填成参考答案。
+    # 选择题的作答是字母，卡片用选项区呈现，不要求设问里留横线，按 kind 跳过。
     blank_mismatch = []
     if html_paths:
         from lxml import html as _LH
+        kinds: dict[str, str] = {}
+        paper_xml = run_dir / "01-paper" / "paper.xml"
+        if paper_xml.exists():
+            for q in etree.parse(str(paper_xml)).getroot().findall("items/question"):
+                for b in q.findall("blank"):
+                    kinds[b.get("id")] = b.get("kind") or (
+                        "choice" if q.get("type") == "choice" else "subjective")
         for hp in html_paths:
             try:
                 doc = _LH.fromstring(hp.read_text(encoding="utf-8"))
@@ -137,11 +151,41 @@ def main() -> int:
                 title = (h4[0].strip() if h4 else "?")[:40]
                 qstems = card.xpath(".//div[contains(@class,'qstem')]")
                 rows = card.xpath(".//div[contains(@class,'wrongbox')]")
-                if len(qstems) >= 2:
-                    n_blank = len(re.findall(r"_{3,}", qstems[1].text_content()))
-                    if n_blank != len(rows):
-                        blank_mismatch.append(f"{hp.parent.name}:{title}:横线{n_blank}/空{len(rows)}")
+                if len(qstems) < 2:
+                    continue
+                n_blank = len(re.findall(r"_{3,}", qstems[1].text_content()))
+                # 标题形如「第 12 题　18(3)」，取后半段的空号；选择题的作答是字母，
+                # 卡片要么印选项、要么把选项表内联进题干，不要求设问留横线
+                bid = title.split("\u3000")[-1].strip()
+                if kinds.get(bid) == "choice":
+                    continue
+                has_options = bool(card.xpath(".//span[contains(@class,'k') and normalize-space(text())='选项']"))
+                if has_options and n_blank == 0:
+                    continue
+                if n_blank != len(rows):
+                    blank_mismatch.append(f"{hp.parent.name}:{title}:横线{n_blank}/空{len(rows)}")
     add("报告卡片：设问横线数等于目标空数", not blank_mismatch, str(blank_mismatch[:6]))
+
+    # 5c) 审阅闸门：报告之前要有审阅页与落盘记录；不做校对必须有跳过记录
+    review_page = run_dir / "_ui" / "review" / "batch-review.html"
+    review_hist = run_dir / "_ui" / "review-history.json"
+    review_skip = run_dir / "_ui" / "review" / "skip.json"
+    if html_paths:
+        waiver = ""
+        if review_skip.is_file():
+            try:
+                waiver = str(read_json(review_skip).get("reason") or "")
+            except Exception:  # noqa: BLE001
+                waiver = ""
+        if waiver:
+            add("审阅闸门（已记录跳过）", True, waiver, False)
+        elif not review_page.is_file():
+            add("审阅闸门：报告之前出过审阅页", False,
+                "没有 _ui/review/batch-review.html", True)
+        elif not review_hist.is_file():
+            add("审阅闸门：审阅有落盘记录", False,
+                "审阅页已出，但没有 .reviewpatch 落盘，也没有跳过记录",
+                True)
 
     # 6) 错题截图齐全
     rep_path = run_dir / "05-report" / "report.xml"
@@ -293,7 +337,7 @@ def main() -> int:
                     bad_geom.append(f"{rp.name}:{it.get('id')}")
     add("精裁块有 grid 或 quad/angle", not bad_geom, str(bad_geom[:8]))
 
-    # 6d) 变式题配图：practice/figure 必须在运行目录内，题干明确引用图时不能缺
+    # 6d) 变式题配图：practice/figure 必须在批次目录内，题干明确引用图时不能缺
     bad_pfig, no_pfig = [], []
     need_fig = re.compile(r"如图|下图|上图|图中|图示|曲线|示意图|装置图|流程图")
     for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
@@ -316,12 +360,7 @@ def main() -> int:
     add("变式题题干提到图时有配图", not no_pfig, str(no_pfig[:8]))
 
     # 6e) P0：配题自洽 + 引原题必有图
-    bank_raw = args.bank or os.environ.get("EXAM_BANK") or ""
-    bank_dir = Path(bank_raw) if bank_raw else None
-    if bank_dir is not None and not bank_dir.is_absolute():
-        bank_dir = (Path.cwd() / bank_dir).resolve()
-    if bank_dir is not None and not bank_dir.is_dir():
-        bank_dir = None
+    bank_dir = ws.resolve_bank(args.bank or None)
     bank_fig: dict[tuple[str, str], int] = {}
     if bank_dir is not None:
         for yp in sorted(bank_dir.glob("*/paper.xml")):
@@ -647,25 +686,24 @@ def main() -> int:
                         (b.get("sub") or "").strip()
     # 题库登记过的图注：变式预填能对上其中一条，说明用的是题库 caption，不是自己编的画面描述
     bank_captions: list[str] = []
-    if args.bank:
-        bdir0 = Path(args.bank)
-        if bdir0.is_dir():
-            for fj in bdir0.glob("*/figures.json"):
-                try:
-                    for rec in (json.loads(fj.read_text(encoding="utf-8")).get("figures") or []):
-                        c = str(rec.get("caption") or "").strip()
-                        if len(c) >= 6:
-                            bank_captions.append(c)
-                except Exception:  # noqa: BLE001
-                    continue
-            for sj in bdir0.glob("*/source.json"):
-                try:
-                    for v in (json.loads(sj.read_text(encoding="utf-8")).get("answer_images") or {}).values():
-                        c = str(v.get("caption") or "").strip() if isinstance(v, dict) else ""
-                        if len(c) >= 6:
-                            bank_captions.append(c)
-                except Exception:  # noqa: BLE001
-                    continue
+    bdir0 = bank_dir
+    if bdir0 is not None:
+        for fj in bdir0.glob("*/figures.json"):
+            try:
+                for rec in (json.loads(fj.read_text(encoding="utf-8")).get("figures") or []):
+                    c = str(rec.get("caption") or "").strip()
+                    if len(c) >= 6:
+                        bank_captions.append(c)
+            except Exception:  # noqa: BLE001
+                continue
+        for sj in bdir0.glob("*/source.json"):
+            try:
+                for v in (json.loads(sj.read_text(encoding="utf-8")).get("answer_images") or {}).values():
+                    c = str(v.get("caption") or "").strip() if isinstance(v, dict) else ""
+                    if len(c) >= 6:
+                        bank_captions.append(c)
+            except Exception:  # noqa: BLE001
+                continue
 
     for ap in sorted((run_dir / "04-analysis").glob("*/analysis.xml")):
         try:

@@ -1,7 +1,7 @@
 """定稿冻结：窗口内每 5 秒采样文件修改时间与 SHA256，全部不变才算冻结。
 
 用法：
-  python freeze_check.py --run runs/<ts> [--window 60] [--interval 5] [--out 06-review/freeze.json]
+  python freeze_check.py --batch 工作区/批次/<卷面标识> [--window 60] [--interval 5] [--out 06-review/freeze.json]
 
 规则：
 - 窗口覆盖产物文件（01-06 目录）；只排除评审记录 `06-review/`、运行日志 `00-run.log`
@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import find_run_dir, now_iso, write_json  # noqa: E402
+from common import find_batch_dir, now_iso, write_json  # noqa: E402
 
 
 def snapshot(root: Path, exclude: set[str]) -> dict[str, tuple[float, str]]:
@@ -36,14 +36,14 @@ def snapshot(root: Path, exclude: set[str]) -> dict[str, tuple[float, str]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--window", type=float, default=60)
     ap.add_argument("--interval", type=float, default=5)
     ap.add_argument("--out", default="06-review/freeze.json")
     ap.add_argument("--exclude", action="append", default=[])
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     excludes = {"06-review", "00-run.log", "00-watchdog.md"} | set(args.exclude)
 
     started = now_iso()

@@ -4,7 +4,7 @@
 主链路已经裁好的逐空小图，只转录与判块，不自己裁图。
 
 用法：
-  python plan_crops.py --run runs/<ts>
+  python plan_crops.py --batch 工作区/批次/<卷面标识>
 
 输出：02-scan/crop-plan.json
 """
@@ -14,18 +14,23 @@ import argparse
 import json
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import find_run_dir, write_json  # noqa: E402
+from common import find_batch_dir, write_json  # noqa: E402
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     args = ap.parse_args()
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     paper_path = run_dir / "01-paper" / "paper.xml"
     if not paper_path.exists():
         raise SystemExit("缺 01-paper/paper.xml，无法建任务清单")

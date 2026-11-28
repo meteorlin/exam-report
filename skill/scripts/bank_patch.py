@@ -53,7 +53,7 @@ class PatchError(Exception):
 
 # ---------------------------------------------------------------- 指纹与目录
 def ui_dir(bank: Path) -> Path:
-    """页面与状态目录：`runs/<ts>/bank` 用同级的 `_ui`，外部题库用 `.bank-ui`。"""
+    """页面与状态目录：`工作区/题库` 用同级的 `_ui`，外部题库用 `.bank-ui`。"""
     bank = Path(bank).resolve()
     if bank.name == "bank":
         return bank.parent / "_ui"

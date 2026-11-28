@@ -1,7 +1,7 @@
 """报告审阅链路的回归测试：页面、字段补丁、落盘、重算、准出。
 
 用法：
-  python selftest_review.py [--run runs/<ts>]
+  python selftest_review.py [--batch 工作区/批次/<卷面标识>]
 """
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ from bootstrap import ensure as _ensure_runtime  # noqa: E402
 _ensure_runtime()
 
 import review_store as rs  # noqa: E402
-from common import PROJECT_ROOT, RUNS_DIR  # noqa: E402
+import workspace as ws  # noqa: E402
+from common import PROJECT_ROOT  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 OK = BAD = 0
@@ -42,10 +43,10 @@ def run(*args) -> tuple[int, str]:
 
 
 def latest_run() -> Path:
-    cands = sorted(p for p in RUNS_DIR.glob("*") if (p / "04-analysis").is_dir())
+    cands = [p for p in ws.list_batches() if (p / "04-analysis").is_dir()]
     if not cands:
-        raise SystemExit("找不到运行目录，请用 --run 指定")
-    return cands[-1]
+        raise SystemExit("工作区里还没有做完归因的批次，请用 --batch 指定")
+    return max(cands, key=lambda p: p.stat().st_mtime)
 
 
 def read_text_of(run_dir: Path, student: str, blank: str) -> str:
@@ -77,9 +78,9 @@ def answer_of(run_dir: Path, blank: str) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", default="")
+    ap.add_argument("--batch", "--run", dest="batch", default="")
     args = ap.parse_args()
-    src = Path(args.run).resolve() if args.run else latest_run()
+    src = Path(args.batch).resolve() if args.batch else latest_run()
     work = Path(tempfile.mkdtemp(prefix="dsh-selftest-review-"))
     try:
         run_dir = work / "run"
@@ -87,7 +88,7 @@ def main() -> int:
             if (src / d).is_dir():
                 shutil.copytree(src / d, run_dir / d)
 
-        code, out = run(SCRIPTS / "review_ui.py", "--run", run_dir)
+        code, out = run(SCRIPTS / "review_ui.py", "--batch", run_dir)
         check("审阅页生成", code == 0, out[-300:])
         page = run_dir / "_ui" / "review" / "batch-review.html"
         html = page.read_text(encoding="utf-8") if page.is_file() else ""
@@ -130,9 +131,9 @@ def main() -> int:
         pf = work / "p.reviewpatch"
         pf.write_text(json.dumps(patch, ensure_ascii=False, indent=2), encoding="utf-8")
 
-        code, out = run(SCRIPTS / "apply_review_patch.py", "--run", run_dir, "--patch", pf, "--check")
+        code, out = run(SCRIPTS / "apply_review_patch.py", "--batch", run_dir, "--patch", pf, "--check")
         check("check 通过", code == 0, out[-400:])
-        code, out = run(SCRIPTS / "apply_review_patch.py", "--run", run_dir, "--patch", pf, "--write")
+        code, out = run(SCRIPTS / "apply_review_patch.py", "--batch", run_dir, "--patch", pf, "--write")
         check("write 通过", code == 0, out[-500:])
 
         after = json.loads((run_dir / "03-score" / "scores.json").read_text(encoding="utf-8"))
@@ -143,7 +144,7 @@ def main() -> int:
         report = (run_dir / "05-report" / stu / "report.html").read_text(encoding="utf-8")
         check("报告已重出", "（改）" in report)
 
-        code, out = run(SCRIPTS / "apply_review_patch.py", "--run", run_dir, "--patch", pf, "--write")
+        code, out = run(SCRIPTS / "apply_review_patch.py", "--batch", run_dir, "--patch", pf, "--write")
         check("重复提交幂等", code == 0 and "已应用" in out, out[-200:])
 
         stale = json.loads(json.dumps(patch))
@@ -151,10 +152,10 @@ def main() -> int:
         stale["base_fingerprint"] = "sha256:000000000000"
         pf2 = work / "p2.reviewpatch"
         pf2.write_text(json.dumps(stale, ensure_ascii=False), encoding="utf-8")
-        code, out = run(SCRIPTS / "apply_review_patch.py", "--run", run_dir, "--patch", pf2, "--check")
+        code, out = run(SCRIPTS / "apply_review_patch.py", "--batch", run_dir, "--patch", pf2, "--check")
         check("过期指纹拒绝", code == 2, out[-200:])
 
-        code, out = run(SCRIPTS / "release.py", "--run", run_dir, "--write")
+        code, out = run(SCRIPTS / "release.py", "--batch", run_dir, "--write")
         check("准出写清单", code == 0, out[-300:])
         rel = list((run_dir / "_ui" / "release").glob("recheck-r*.json"))
         check("recheck 文件存在", bool(rel), str(list((run_dir / "_ui" / "release").glob("*"))))

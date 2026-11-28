@@ -4,7 +4,7 @@
 时会在这里被抓到，避免读数退化成多轮测量。
 
 用法：
-  python check_reading.py --run runs/<ts>
+  python check_reading.py --batch 工作区/批次/<卷面标识>
 
 允许的文件：
   work/sheets/*.png             sheet_structure.py / fine_parts.py 产出的拼图
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import find_run_dir, log  # noqa: E402
+from common import find_batch_dir, log  # noqa: E402
 
 ALLOWED_PREFIXES = ("work/grid-", "work/sheets/")
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
@@ -26,9 +26,9 @@ IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     args = ap.parse_args()
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     work = run_dir / "work"
     if not work.is_dir():
         print("work/ 不存在，无需检查")

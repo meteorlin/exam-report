@@ -12,9 +12,9 @@
 用法：
 
 ```bash
-python skill/scripts/review_cards.py --run runs/<ts> --student 王昕 --page 2
+python skill/scripts/review_cards.py --batch 工作区/批次/<卷面标识> --student 王昕 --page 2
 # 把 cards.json 与各张卡交给空上下文 subagent（prompts/02b-verify-cards.md）
-python skill/scripts/review_cards.py --run runs/<ts> --student 王昕 --page 2 --check
+python skill/scripts/review_cards.py --batch 工作区/批次/<卷面标识> --student 王昕 --page 2 --check
 ```
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ _ensure_runtime()
 
 from PIL import Image, ImageDraw, ImageOps  # noqa: E402
 
-from common import find_run_dir, log  # noqa: E402
+from common import find_batch_dir, log  # noqa: E402
 
 VERDICTS = ("same", "fixed", "uncertain")
 MAX_SIDE = 1000
@@ -175,7 +175,7 @@ def merge_parts(run_dir: Path, student: str, page: int, blocks: list[dict]) -> i
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--student", required=True)
     ap.add_argument("--page", type=int, required=True)
     ap.add_argument("--max-side", type=int, default=MAX_SIDE)
@@ -185,7 +185,7 @@ def main() -> int:
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     blocks, src = load_blocks(run_dir, args.student, args.page)
     if args.section:
         blocks = [b for b in blocks if (b.get("section") or "") == args.section]

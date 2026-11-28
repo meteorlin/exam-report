@@ -10,7 +10,7 @@
 把它挂到仍为「【待补】」的空上，写 `<answerImage>` 并把 `answerKind` 标成 `image`。
 
 用法：
-  python skill/scripts/link_answer_images.py --bank 题库 --source-dir data/真题
+  python skill/scripts/link_answer_images.py --bank 工作区/题库 --source-dir data/真题
 """
 from __future__ import annotations
 
@@ -18,6 +18,11 @@ import argparse
 import re
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 

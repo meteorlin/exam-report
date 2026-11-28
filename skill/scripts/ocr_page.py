@@ -7,7 +7,7 @@
 
 ```bash
 python skill/scripts/ocr_page.py --image data/答题情况/2025/<学生>/1.jpg \
-  --out runs/<ts>/02-scan/<学生>/ocr-p1 --page 1
+  --out 工作区/批次/<卷面标识>/02-scan/<学生>/ocr-p1 --page 1
 ```
 
 产出：`ocr.json`（每行 text/score/bbox/polygon）、`ocr-overlay.png`。

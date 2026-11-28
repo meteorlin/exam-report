@@ -1,11 +1,13 @@
-"""输入登记与转换：枚举 data 下的图片与试卷 PDF，PDF 转图，登记尺寸/哈希/环境。
+"""输入登记与转换：登记工作区批次，枚举答题卡图片与试卷 PDF，PDF 转图。
 
-规矩：只读 data；答题卡目录内除图片外的文件不参与识别。
-用法：python ingest.py --run runs/<ts>
+规矩：只读用户给的输入；产物只写工作区批次目录，不再建时间戳目录。
+用法：python ingest.py --batch <卷面标识> --paper-source <试卷> --scan-source <答题卡目录>
+     （同一份卷子再登记一批学生时，用同一个 --batch，学生并进已有批次）
 """
 from __future__ import annotations
 
 import argparse
+import json
 import platform
 import shutil
 import subprocess
@@ -19,8 +21,10 @@ _ensure_runtime()
 
 from PIL import Image, __version__ as PIL_VERSION  # noqa: E402
 
-from common import (DATA_DIR, PROJECT_ROOT, PROJECT_ROOT as ROOT, log, now_iso, sha256_file,
-                    stage, write_json, iter_images)  # noqa: E402
+import workspace as ws  # noqa: E402
+import paper_asset  # noqa: E402
+from common import (DATA_DIR, PROJECT_ROOT, PROJECT_ROOT as ROOT, log, now_iso, resolve_topics,
+                    sha256_file, stage, write_json, iter_images)  # noqa: E402
 
 
 
@@ -136,43 +140,126 @@ def student_entry(imgs: list[Path]) -> dict:
 
 
 def default_paper_source() -> Path:
-    """默认数据目录下发现唯一试卷源；发现不了就要求显式传 --paper-source。"""
-    base = DATA_DIR / "真题"
-    if base.is_dir():
-        docs = [p for p in base.iterdir()
-                if p.suffix.lower() in (".docx", ".doc") and "答案" not in p.name]
-        if len(docs) == 1:
-            return docs[0]
-        pdfs = [p for p in base.iterdir()
-                if p.suffix.lower() == ".pdf" and "答案" not in p.name]
-        if len(pdfs) == 1:
-            return pdfs[0]
-    img_base = DATA_DIR / "试题"
-    if img_base.is_dir():
-        dirs = [p for p in img_base.iterdir() if p.is_dir() and iter_images(p)]
-        if len(dirs) == 1:
-            return dirs[0]
-    raise SystemExit("未指定 --paper-source，默认数据目录下也找不到唯一试卷（data/真题 或 data/试题/<年份>）")
+    """数据目录里发现唯一试卷源；发现不了就要求显式传 --paper-source。"""
+    base = DATA_DIR
+    docs: list[Path] = []
+    for p in sorted(base.rglob("*")):
+        if not p.is_file() or p.suffix.lower() not in (".docx", ".doc", ".pdf"):
+            continue
+        name = p.name.lower()
+        if "答题" in name or any(k in name for k in ("答案", "answer", "解析")):
+            continue
+        docs.append(p)
+    if len(docs) == 1:
+        return docs[0]
+    img_dirs = []
+    for d in sorted(p for p in base.rglob("*") if p.is_dir()):
+        if not any(h in str(d.relative_to(base)).lower() for h in ("真题", "试题", "试卷")):
+            continue
+        imgs = iter_images(d)
+        if imgs and not any(s.is_dir() and iter_images(s) for s in d.iterdir()):
+            img_dirs.append(d)
+    if len(img_dirs) == 1:
+        return img_dirs[0]
+    raise SystemExit("未指定 --paper-source，数据目录下也找不到唯一试卷（多个候选时请显式指定）")
 
 
 def default_scan_source() -> Path:
-    """默认数据目录下发现唯一年份的答题卡目录。"""
-    base = DATA_DIR / "答题情况"
-    if base.is_dir():
-        dirs = [p for p in base.iterdir() if p.is_dir() and any(p.glob("*/"))]
-        if len(dirs) == 1:
-            return dirs[0]
-    raise SystemExit("未指定 --scan-source，默认数据目录下也找不到唯一年份的答题卡（data/答题情况/<年份>）")
+    """数据目录里发现唯一的答题卡目录（每生一个子目录）。"""
+    cands = []
+    for d in sorted(p for p in DATA_DIR.rglob("*") if p.is_dir()):
+        subs = [s for s in d.iterdir() if s.is_dir() and not s.name.startswith((".", "_"))]
+        if subs and any(iter_images(s) for s in subs):
+            cands.append(d)
+    cands = [d for d in cands if not any(o != d and d in o.parents for o in cands)]
+    if len(cands) == 1:
+        return cands[0]
+    raise SystemExit("未指定 --scan-source，数据目录下也找不到唯一答题卡目录（data/答题情况/<年份>）")
+
+
+def resolve_batch(arg: str | None, default_name: str) -> Path:
+    """批次目录：绝对路径直用，相对路径优先按当前目录解析，否则当作工作区里的批次名。"""
+    if arg:
+        p = Path(arg)
+        if p.is_absolute():
+            return p
+        for cand in (Path.cwd() / p, PROJECT_ROOT / p):
+            if cand.exists():
+                return cand
+        return ws.batch_dir(str(p))
+    return ws.batch_dir(default_name)
+
+
+def load_preflight() -> dict:
+    """读执行前确认清单；没有或没确认过就退回 preflight 这一步。"""
+    p = ws.preflight_path()
+    if not p.is_file():
+        raise SystemExit(
+            "还没有执行前确认。先跑：\n"
+            f"  {sys.executable} {Path(__file__).with_name('preflight.py')} "
+            "--paper <试卷> --answers <答案> --scan <答题卡目录>\n"
+            "把清单给用户逐项确认，确认后加 --confirm 再跑一次，然后回来登记输入。")
+    try:
+        m = json.loads(p.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        raise SystemExit(f"执行前确认清单不可解析：{p}（{exc}）")
+    if m.get("status") != "confirmed":
+        raise SystemExit(
+            f"执行前确认清单还是 pending：{p}\n"
+            "把清单给用户逐项确认，确认后带 --confirm 重跑 preflight.py。")
+    return m
+
+
+def check_batch_confirmed(manifest: dict, batch_name: str) -> None:
+    """确认过的批次名与这次要建的不一致时停下，不悄悄换名字。"""
+    want = (manifest.get("batch") or {}).get("name") or ""
+    if want and batch_name and want != batch_name:
+        raise SystemExit(
+            f"确认的批次是「{want}」，这次要建「{batch_name}」。\n"
+            f"换批次名就重新确认一次；要为这一批单独登记，先重跑 preflight.py --batch {batch_name}。")
+
+
+def merge_inputs(run_dir: Path, inputs: dict) -> dict:
+    """同一批次再登记一批学生时并进已有 inputs.json，不覆盖先前的学生。"""
+    old_path = run_dir / "01-paper" / "inputs.json"
+    if not old_path.is_file():
+        return inputs
+    try:
+        old = json.loads(old_path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return inputs
+    old_pages = [p.get("sha256") for p in (old.get("paper") or {}).get("pages") or []]
+    new_pages = [p["sha256"] for p in inputs["paper"]["pages"]]
+    if old_pages and old_pages != new_pages:
+        raise SystemExit(
+            "这个批次已经登记过另一份卷面（页数或内容不同）。\n"
+            "一份卷子一个批次：换卷面请用新的 --batch <卷面标识>；"
+            "换的是同一份卷子的页图，就先删掉该批次的 01-paper/ 再登记。")
+    old_students = old.get("students") or {}
+    merged = dict(old_students)
+    added, updated = [], []
+    for name, entry in inputs["students"].items():
+        (updated if name in merged else added).append(str(name))
+        merged[name] = entry
+    keep = [n for n in old_students if n not in inputs["students"]]
+    inputs["students"] = merged
+    if old.get("paper", {}).get("answer_pages") and not inputs["paper"]["answer_pages"]:
+        inputs["paper"]["answer_pages"] = old["paper"]["answer_pages"]
+        inputs["paper"]["conversions"] = old["paper"].get("conversions") or []
+    log(run_dir, f"[ingest] 并进已有批次：新增学生 {added or '无'}，更新 {updated or '无'}，"
+                 f"保留既有 {keep or '无'}")
+    return inputs
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", required=True)
+    ap.add_argument("--batch", "--run", dest="batch", default="",
+                    help="批次名或批次目录，默认取卷面文件名；旧写法 --run 仍可传")
     ap.add_argument("--dpi", type=int, default=150)
     ap.add_argument("--paper-source",
                     help="试卷源：图片、PDF 或 DOCX；不给则从默认数据目录发现唯一候选")
     ap.add_argument("--answers-source", action="append", default=[],
-                    help="答案 PDF，可重复；不给则用试卷目录下的 PDF")
+                    help="答案 PDF/DOCX，可重复；不给则用试卷目录下的 PDF")
     ap.add_argument("--scan-source",
                     help="答题卡目录；不给则从默认数据目录发现唯一年份目录")
     ap.add_argument("--paper-pages", default="",
@@ -180,13 +267,32 @@ def main() -> int:
     ap.add_argument("--answer-pages", default="",
                     help="答案 PDF 只取这些页，如 13-24；同一个 PDF 兼作卷面时必填")
     ap.add_argument("--topics", default="",
-                    help="考点枚举表 CSV（放哪都行）；登记进 run 的 00-topics.json，score/verify_pack 直接取")
+                    help="考点枚举表 CSV（放哪都行）；登记进批次的 00-topics.json，score/verify_pack 直接取")
+    ap.add_argument("--force", action="store_true",
+                    help="跳过执行前确认清单（只给回归测试用，正式交付不得用）")
+    ap.add_argument("--no-reuse-paper", action="store_true",
+                    help="即使工作区里已有这份卷子的资产，也重新转换卷面与答案")
     args = ap.parse_args()
 
-    run_dir = Path(args.run)
-    if not run_dir.is_absolute():
-        run_dir = PROJECT_ROOT / run_dir
-    run_dir.mkdir(parents=True, exist_ok=True)
+    manifest = {} if args.force else load_preflight()
+    confirmed_name = (manifest.get("batch") or {}).get("name") or ""
+
+    # 确认过的输入直接沿用：试卷、答题卡、答案与页段都不必在 ingest 再写一遍
+    if manifest:
+        if not args.paper_source:
+            args.paper_source = (manifest.get("paper") or {}).get("path") or ""
+        if not args.scan_source:
+            args.scan_source = (manifest.get("scan") or {}).get("path") or ""
+        if not args.answers_source:
+            apath = (manifest.get("answers") or {}).get("path") or ""
+            if apath:
+                args.answers_source = [apath]
+        if not args.paper_pages:
+            args.paper_pages = (manifest.get("paper") or {}).get("pages") or ""
+        if not args.answer_pages:
+            args.answer_pages = (manifest.get("answers") or {}).get("pages") or ""
+        if not args.topics:
+            args.topics = (manifest.get("topics") or {}).get("path") or ""
 
     data_paper = Path(args.paper_source) if args.paper_source else default_paper_source()
     data_scan = Path(args.scan_source) if args.scan_source else default_scan_source()
@@ -197,12 +303,67 @@ def main() -> int:
     if not data_paper.exists() or not data_scan.exists():
         raise SystemExit(f"输入目录不完整: {data_paper} / {data_scan}")
 
+    if args.batch:
+        batch_name = ws.slug(args.batch, "")
+    else:
+        batch_name = confirmed_name or ws.default_batch_name(data_paper)
+    if manifest:
+        check_batch_confirmed(manifest, batch_name)
+    run_dir = resolve_batch(args.batch, batch_name)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if manifest:
+        write_json(run_dir / "00-preflight.json", manifest)
+
+    # 复用卷面资产：同一份卷子的第二个班不再重做试卷结构化与答案转图
+    paper_id = ws.slug(ws.paper_id_of_batch(batch_name), "")
+    reuse = None
+    if paper_id and not args.no_reuse_paper:
+        reuse = paper_asset.copy_into_batch(run_dir, paper_id)
+        if reuse:
+            log(run_dir, f"[ingest] 复用卷面资产：{paper_id}（{reuse['sha256'][:12]}），"
+                         f"跳过卷面与答案的重新转换")
+
+    write_json(run_dir / "00-workspace.json", {
+        "workspace": str(ws.root()),
+        "bank": str(ws.resolve_bank(None) or ws.bank_dir()),
+        "knowledge": str(ws.knowledge_dir()),
+        "topics": str(ws.topics_path()),
+        "batch": run_dir.name,
+        "paper_id": paper_id,
+    })
+    write_json(run_dir / "00-manifest.json", {
+        "version": 1,
+        "batch": run_dir.name,
+        "paper_id": paper_id,
+        "paper": {
+            "asset": str(ws.paper_dir(paper_id)) if paper_id else "",
+            "sha256": reuse["sha256"] if reuse else "",
+            "reused": bool(reuse),
+        },
+        "bank": {
+            "path": str(ws.resolve_bank(None) or ws.bank_dir()),
+            "years": ws.bank_years(ws.resolve_bank(None)),
+        },
+        "topics": {
+            "path": str(ws.topics_path()) if ws.topics_path().is_file() else "",
+            "sha256": sha256_file(ws.topics_path()) if ws.topics_path().is_file() else "",
+        },
+        "inputs": {
+            "paper_source": str(data_paper),
+            "scan_source": str(data_scan),
+            "students": sorted(p.name for p in data_scan.iterdir() if p.is_dir()),
+        },
+        "created_at": now_iso(),
+    })
+
     metrics: dict = {}
     with stage(run_dir, "ingest", metrics):
         paper_pages = parse_pages(args.paper_pages)
         answer_pages_sel = parse_pages(args.answer_pages)
         paper_base = DATA_DIR
-        if data_paper.is_file():
+        if reuse:
+            paper_images = []
+        elif data_paper.is_file():
             if data_paper.suffix.lower() == ".pdf":
                 paper_images = pdf_to_png(data_paper, run_dir / "01-paper" / "pages",
                                           args.dpi, paper_pages)
@@ -218,10 +379,11 @@ def main() -> int:
                 paper_base = data_paper.parent
         else:
             paper_images = iter_images(data_paper)
-        if args.answers_source:
-            pdfs = [(Path(p) if Path(p).is_absolute() else PROJECT_ROOT / p) for p in args.answers_source]
-        else:
-            pdfs = sorted(p for p in data_paper.glob("*.pdf") if p.is_file()) if data_paper.is_dir() else []
+        pdfs = [] if reuse else (
+            [(Path(p) if Path(p).is_absolute() else PROJECT_ROOT / p) for p in args.answers_source]
+            if args.answers_source
+            else (sorted(p for p in data_paper.glob("*.pdf") if p.is_file())
+                  if data_paper.is_dir() else []))
         # 同一个 PDF 既当卷面又当答案时，必须按页段分开转图；否则答案页会被
         # 静默算成卷面页（旧的尾页去重只在「卷面页数 > 答案页数」时触发）。
         same = [p for p in pdfs if data_paper.is_file()
@@ -270,19 +432,31 @@ def main() -> int:
                 if not paper_images:
                     raise SystemExit("尾页去重后卷面页为空：检查 --paper-pages 是否把整本都当成答案尾页了")
 
-        inputs = {
-            "paper": {
-                "dir": (str(data_paper.relative_to(DATA_DIR)).replace("\\", "/")
-                        if DATA_DIR in data_paper.parents else str(data_paper)),
-                "pages": describe_images(paper_images, paper_base),
-                "answer_pages": describe_images(answer_pages, run_dir),
-                "conversions": conversions,
-                "dropped_tail_pages": dropped,
-            },
-            "students": {
-                name: student_entry(imgs) for name, imgs in scans.items()
-            },
-        }
+        if reuse:
+            # 卷面与答案都来自资产：沿用当时登记的页图，只换学生
+            paper_section = dict(reuse.get("paper_inputs") or {})
+            paper_section.setdefault("dir", reuse.get("paper_id", ""))
+            paper_section.setdefault("pages", [])
+            paper_section.setdefault("answer_pages", [])
+            paper_section.setdefault("conversions", [])
+            paper_section.setdefault("dropped_tail_pages", [])
+            inputs = {"paper": paper_section,
+                      "students": {name: student_entry(imgs) for name, imgs in scans.items()}}
+        else:
+            inputs = {
+                "paper": {
+                    "dir": (str(data_paper.relative_to(DATA_DIR)).replace("\\", "/")
+                            if DATA_DIR in data_paper.parents else str(data_paper)),
+                    "pages": describe_images(paper_images, paper_base),
+                    "answer_pages": describe_images(answer_pages, run_dir),
+                    "conversions": conversions,
+                    "dropped_tail_pages": dropped,
+                },
+                "students": {
+                    name: student_entry(imgs) for name, imgs in scans.items()
+                },
+            }
+        inputs = merge_inputs(run_dir, inputs)
         write_json(run_dir / "01-paper" / "inputs.json", inputs)
 
         env = {
@@ -299,20 +473,22 @@ def main() -> int:
             "answer_pages": len(answer_pages),
             "input_images": sum(len(v["images"]) for v in inputs["students"].values()) + len(paper_images),
             "students": list(inputs["students"].keys()),
+            "paper_reused": bool(reuse),
         }
         write_json(run_dir / "00-env.json", env)
 
-        # 考点枚举表是用户资产，放哪都行；登记一份，下游不必再猜路径
-        if args.topics:
-            tpath = Path(args.topics)
-            if not tpath.is_absolute():
-                tpath = PROJECT_ROOT / tpath
-            if not tpath.is_file():
-                raise SystemExit(f"--topics 指向的文件不存在: {tpath}")
-            try:
-                registered = str(tpath.resolve().relative_to(PROJECT_ROOT)).replace("\\", "/")
-            except ValueError:
-                registered = str(tpath.resolve())
+        # 考点枚举表是用户资产，放哪都行；登记一份，下游不必再猜路径。
+        # 没显式给时按 EXAM_TOPICS > 工作区同名 CSV > 项目根唯一 CSV 找。
+        tpath = resolve_topics(args.topics or None, run_dir)
+        if tpath:
+            registered = None
+            for base, label in ((ws.root(), "工作区"), (PROJECT_ROOT, "项目根")):
+                try:
+                    registered = str(Path(tpath).resolve().relative_to(base)).replace("\\", "/")
+                    break
+                except ValueError:
+                    continue
+            registered = registered or str(tpath)
             write_json(run_dir / "00-topics.json", {
                 "path": registered,
                 "sha256": sha256_file(tpath),
@@ -320,9 +496,15 @@ def main() -> int:
             })
             log(run_dir, f"[ingest] 考点枚举表登记: {registered}")
 
-        log(run_dir, f"[ingest] 卷面 {len(paper_images)} 页, 答案 {len(answer_pages)} 页 "
-                     f"(答案 PDF {len(pdfs)} 个, dpi={args.dpi})")
-        if paper_pages or answer_pages_sel:
+        if reuse:
+            paper_section = inputs["paper"]
+            log(run_dir, f"[ingest] 卷面 {len(paper_section.get('pages') or [])} 页、"
+                         f"答案 {len(paper_section.get('answer_pages') or [])} 页沿用卷面资产，"
+                         f"本批没有重新转图")
+        else:
+            log(run_dir, f"[ingest] 卷面 {len(paper_images)} 页, 答案 {len(answer_pages)} 页 "
+                         f"(答案 PDF {len(pdfs)} 个, dpi={args.dpi})")
+        if (paper_pages or answer_pages_sel) and not reuse:
             log(run_dir, f"[ingest] 按页段转图：卷面 {args.paper_pages or '全部'}、"
                          f"答案 {args.answer_pages or '全部'}；同一 PDF 兼作卷面与答案时必须显式给页段")
         if dropped:

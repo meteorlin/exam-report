@@ -1,9 +1,9 @@
 """题库编辑链路的回归测试：在题库副本上跑生成页、造补丁、检查、落盘、回滚。
 
 用法：
-  python selftest_edit.py [--bank runs/<ts>/bank]
+  python selftest_edit.py [--bank 工作区/题库]
 
-不给 --bank 时取 `runs/` 下最新的 `bank`。全程只在临时副本上操作，不碰真题库。
+不给 --bank 时取工作区题库（EXAM_BANK 也可）。全程只在临时副本上操作，不碰真题库。
 """
 from __future__ import annotations
 
@@ -23,7 +23,8 @@ from bootstrap import ensure as _ensure_runtime  # noqa: E402
 _ensure_runtime()
 
 import bank_patch as bp  # noqa: E402
-from common import PROJECT_ROOT, RUNS_DIR  # noqa: E402
+import workspace as ws  # noqa: E402
+from common import PROJECT_ROOT  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 PREVIEW = {"ok": 0, "bad": 0}
@@ -45,10 +46,10 @@ def run(*args) -> tuple[int, str]:
 
 
 def latest_bank() -> Path:
-    candidates = sorted(p for p in RUNS_DIR.glob("*/bank") if p.is_dir())
-    if not candidates:
-        raise SystemExit("找不到题库，请用 --bank 指定")
-    return candidates[-1]
+    bank = ws.resolve_bank(None)
+    if bank is None:
+        raise SystemExit("工作区里还没有题库，请用 --bank 指定")
+    return bank
 
 
 def main() -> int:
@@ -98,7 +99,14 @@ def main() -> int:
         check("--write 通过", code == 0, out[-300:])
         check("闸门通过", "bank_check 通过" in out, out[-200:])
         after = (bank / year / "paper.xml").read_bytes()
-        check("行数不变", after.count(b"\n") - before.count(b"\n") == 0)
+        # 补丁只改目标字段、不重排结构：比 XML 结构而不是行数（有无 XML 声明会差一行）
+        from lxml import etree as _et
+        qb = _et.fromstring(before)
+        qa = _et.fromstring(after)
+        struct_before = len(qb.findall("items/question")), len(qb.findall("items/question/blank"))
+        struct_after = len(qa.findall("items/question")), len(qa.findall("items/question/blank"))
+        check("题与空的结构不变", struct_before == struct_after,
+              f"{struct_before} -> {struct_after}")
 
         code, out = run(SCRIPTS / "apply_bank_patch.py", "--bank", bank, "--patch", pf, "--write")
         check("重复提交幂等", code == 0 and "无变化" in out, out[-200:])
@@ -147,7 +155,12 @@ def main() -> int:
         check("编辑页有导出与清单", 'id="export"' in editor and 'id="plist"' in editor)
         check("编辑页题干可改", 'data-field="stem"' in editor)
         check("编辑页答案可改", 'data-field="answer"' in editor)
-        check("编辑页图注可改", 'data-field="caption"' in editor)
+        has_figures = any((q.get("figure") or "").strip()
+                          for q in bp.BankView(bank).root(years[-1]).findall("items/question"))
+        if has_figures:
+            check("编辑页图注可改", 'data-field="caption"' in editor)
+        else:
+            print("  SKIP  编辑页图注可改（题库这一册没有配图）")
 
         state_path = work / "_ui" / "state.json"
         state = json.loads(state_path.read_text(encoding="utf-8"))
@@ -170,42 +183,47 @@ def main() -> int:
         code, out = run(SCRIPTS / "apply_bank_patch.py", "--bank", bank, "--patch", pf5, "--check")
         check("编辑页之后仍能校验新补丁", code == 0, out[-200:])
 
-        # 换图：媒体按内容哈希命名，落盘后 figures.json 的 sha256 跟着变
-        year = years[-1]
-        paper_root = bp.BankView(bank).root(year)
-        mq = next(q for q in paper_root.findall("items/question")
-                  if (q.get("figure") or "").strip())
-        fig_rel = (mq.get("figure") or "").split(";")[0].strip()
-        fj = json.loads((bank / year / "figures.json").read_text(encoding="utf-8"))
-        entry = next(f for f in fj["figures"] if f["file"] == fig_rel)
-        png = base64.b64decode(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
-        new_sha = hashlib.sha256(png).hexdigest()
-        fig_patch = {"kind": "bank-patch", "version": 1, "session_id": "selftest-fig",
-                     "base_fingerprint": bp.bank_fingerprint(bank),
-                     "edits": [{"edit_id": "t-fig",
-                                "target": {"year": year, "question": mq.get("no"),
-                                           "figure": fig_rel},
-                                "field": "figure", "old": entry["sha256"],
-                                "new": new_sha + ".png"}],
-                     "media": [{"name": new_sha + ".png", "role": "figure",
-                                "target": {"year": year, "question": mq.get("no")},
-                                "data": base64.b64encode(png).decode()}]}
-        pfig = work / "pfig.json"
-        pfig.write_text(json.dumps(fig_patch, ensure_ascii=False), encoding="utf-8")
-        code, out = run(SCRIPTS / "apply_bank_patch.py", "--bank", bank, "--patch", pfig, "--write")
-        check("换图落盘", code == 0, out[-400:])
-        check("图片字节已替换", (bank / year / fig_rel).read_bytes() == png)
-        fj2 = json.loads((bank / year / "figures.json").read_text(encoding="utf-8"))
-        check("figures.json 哈希已更新",
-              next(f for f in fj2["figures"] if f["file"] == fig_rel)["sha256"] == new_sha)
+        if fig_rel and (bank / year / "figures.json").is_file():
+            # 换图：媒体按内容哈希命名，落盘后 figures.json 的 sha256 跟着变
+            year = years[-1]
+            paper_root = bp.BankView(bank).root(year)
+            mq = next((q for q in paper_root.findall("items/question")
+                       if (q.get("figure") or "").strip()), None)
+            if mq is None:
+                print("  SKIP  换图与图注补登记（题库这一册没有配图）")
+                fig_rel = None
+            else:
+                fig_rel = (mq.get("figure") or "").split(";")[0].strip()
+            fj = json.loads((bank / year / "figures.json").read_text(encoding="utf-8"))
+            entry = next(f for f in fj["figures"] if f["file"] == fig_rel)
+            png = base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+            new_sha = hashlib.sha256(png).hexdigest()
+            fig_patch = {"kind": "bank-patch", "version": 1, "session_id": "selftest-fig",
+                         "base_fingerprint": bp.bank_fingerprint(bank),
+                         "edits": [{"edit_id": "t-fig",
+                                    "target": {"year": year, "question": mq.get("no"),
+                                               "figure": fig_rel},
+                                    "field": "figure", "old": entry["sha256"],
+                                    "new": new_sha + ".png"}],
+                         "media": [{"name": new_sha + ".png", "role": "figure",
+                                    "target": {"year": year, "question": mq.get("no")},
+                                    "data": base64.b64encode(png).decode()}]}
+            pfig = work / "pfig.json"
+            pfig.write_text(json.dumps(fig_patch, ensure_ascii=False), encoding="utf-8")
+            code, out = run(SCRIPTS / "apply_bank_patch.py", "--bank", bank, "--patch", pfig, "--write")
+            check("换图落盘", code == 0, out[-400:])
+            check("图片字节已替换", (bank / year / fig_rel).read_bytes() == png)
+            fj2 = json.loads((bank / year / "figures.json").read_text(encoding="utf-8"))
+            check("figures.json 哈希已更新",
+                  next(f for f in fj2["figures"] if f["file"] == fig_rel)["sha256"] == new_sha)
 
-        zpath = work / "pfig.bankpatch"
-        code, out = run(SCRIPTS / "pack_bank_patch.py", "--patch", pfig, "--out", zpath)
-        check("打包 zip", code == 0 and zpath.is_file(), out[-200:])
-        loaded = bp.load_patch(zpath)
-        check("zip 补丁可读且媒体齐全",
-              loaded["edits"][0]["field"] == "figure" and bool(loaded["media"][0].get("data")))
+            zpath = work / "pfig.bankpatch"
+            code, out = run(SCRIPTS / "pack_bank_patch.py", "--patch", pfig, "--out", zpath)
+            check("打包 zip", code == 0 and zpath.is_file(), out[-200:])
+            loaded = bp.load_patch(zpath)
+            check("zip 补丁可读且媒体齐全",
+                  loaded["edits"][0]["field"] == "figure" and bool(loaded["media"][0].get("data")))
 
         # 选项、小问、解析也要能改
         view3 = bp.BankView(bank)

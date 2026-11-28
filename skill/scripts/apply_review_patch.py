@@ -1,8 +1,8 @@
-"""把老师导出的 .reviewpatch 落到运行目录：改转录、改得分、改错因，然后重算重渲染。
+"""把老师导出的 .reviewpatch 落到批次目录：改转录、改得分、改错因，然后重算重渲染。
 
 用法：
-  python apply_review_patch.py --run runs/<ts> --patch x.reviewpatch --check
-  python apply_review_patch.py --run runs/<ts> --patch x.reviewpatch --write
+  python apply_review_patch.py --batch 工作区/批次/<卷面标识> --patch x.reviewpatch --check
+  python apply_review_patch.py --batch 工作区/批次/<卷面标识> --patch x.reviewpatch --write
 
 字段：
 - `text`  写进 `02-scan/<学生>/read-p*.json` 的 item.text，同时同步 empty
@@ -29,7 +29,7 @@ _ensure_runtime()
 from lxml import etree  # noqa: E402
 
 import review_store as rs  # noqa: E402
-from common import find_run_dir, now_iso, stamp, write_json  # noqa: E402
+from common import find_batch_dir, now_iso, stamp, write_json  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -283,7 +283,7 @@ def brief(s: str, n: int = 50) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--patch")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--write", action="store_true")
@@ -293,7 +293,7 @@ def main() -> int:
         print("必须且只能指定 --check 或 --write", file=sys.stderr)
         return 2
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     patch_path = Path(args.patch)
     if not patch_path.is_file():
         print(f"[失败] 补丁不存在：{patch_path}", file=sys.stderr)
@@ -378,7 +378,7 @@ def main() -> int:
 
     kinds = {row["edit"]["field"] for row in result["apply"]}
     if "got" in kinds:
-        code, out = run_step([str(SCRIPTS / "score.py"), "--run", str(run_dir)])
+        code, out = run_step([str(SCRIPTS / "score.py"), "--batch", str(run_dir)])
         if code != 0:
             restore()
             print(f"[失败] score.py 不通过，已回滚\n{out[-800:]}", file=sys.stderr)
@@ -393,7 +393,7 @@ def main() -> int:
             return 2
 
     if not args.no_render:
-        code, out = run_step([str(SCRIPTS / "rerender.py"), "--run", str(run_dir)])
+        code, out = run_step([str(SCRIPTS / "rerender.py"), "--batch", str(run_dir)])
         if code != 0:
             restore()
             print(f"[失败] 重渲染不通过，已回滚\n{out[-800:]}", file=sys.stderr)

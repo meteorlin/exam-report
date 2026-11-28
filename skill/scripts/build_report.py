@@ -1,7 +1,7 @@
 """把判分、归因、聚类与识别差异装配成 report.xml（按 report schema），再由 render 渲染。
 
 数字全部来自 scores.json；叙述来自 score/analysis 的已校验 XML。
-用法：python build_report.py --run runs/<ts>
+用法：python build_report.py --batch 工作区/批次/<卷面标识>
 """
 from __future__ import annotations
 
@@ -9,12 +9,17 @@ import argparse
 import json
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import practice_io  # noqa: E402
-from common import SCHEMA_DIR, find_run_dir, log, read_json, write_json  # noqa: E402
+from common import SCHEMA_DIR, find_batch_dir, log, read_json, write_json  # noqa: E402
 from validate_xml import validate_one  # noqa: E402
 
 STUDENT_DIRS = ["02-scan", "03-score", "04-analysis"]
@@ -259,11 +264,11 @@ def load_analysis(run_dir: Path, student: str) -> tuple[dict[str, dict], list[di
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--teacher")
-    ap.add_argument("--paper-name", default="试卷", help="报告标题里的试卷名")
+    ap.add_argument("--paper-name", default="", help="报告标题里的试卷名；默认取 paper.xml 的 meta@paper")
     args = ap.parse_args()
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     scores = read_json(run_dir / "03-score" / "scores.json")
     full = scores["paper"]["full"]
 
@@ -284,9 +289,10 @@ def main() -> int:
 
     import time as _time
     generated = _time.strftime("%Y-%m-%d %H:%M")
+    paper_name = (args.paper_name or (paper_root.find("meta").get("paper") or "") or "试卷").strip()
 
     root = etree.Element("result", schema="report", version="1")
-    meta = etree.SubElement(root, "meta", paper=args.paper_name,
+    meta = etree.SubElement(root, "meta", paper=paper_name,
                             generated=generated,
                             full=f"{full:g}", students=str(len(scores["students"])),
                             recognition="OCR 与 paper.xml 生成题块和空号清单，主链路按清单逐块读文本，两遍独立比对，清单覆盖对账，OCR 候选只做交叉提示")

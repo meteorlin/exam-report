@@ -24,9 +24,9 @@ SKILL_DIR = Path(__file__).resolve().parents[1]
 
 
 def project_root() -> Path:
-    """找项目根：优先带 data/、runs/ 或 .git 的目录，找不到就用 skill 的父目录。"""
+    """找项目根：优先带 data/、工作区/ 或 .git 的目录，找不到就用 skill 的父目录。"""
     for p in (SKILL_DIR, *SKILL_DIR.parents):
-        if (p / "data").is_dir() or (p / "runs").is_dir() or (p / ".git").exists():
+        if (p / "data").is_dir() or (p / "工作区").is_dir() or (p / ".git").exists():
             return p
     return SKILL_DIR.parent
 

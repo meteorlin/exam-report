@@ -2,7 +2,7 @@
 """把 paper v1 迁到 v2：题干里的小问拆成 sub，每个空挂 sub。
 
 用法：
-  python migrate_paper_v2.py --in runs/<ts>/01-paper/paper.xml [--out 同路径]
+  python migrate_paper_v2.py --in 工作区/批次/<卷面标识>/01-paper/paper.xml [--out 同路径]
 
 规则：
 1. 题干里每个「（n）」起一条 sub，文本取该标记到下一标记之间的内容；
@@ -11,10 +11,16 @@
 3. 题干里没有「（n）」标记的题（多数选择题）只建一条 sub，文本留空，渲染时不印设问行。
 """
 from __future__ import annotations
+import sys
 
 import argparse
 import re
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 

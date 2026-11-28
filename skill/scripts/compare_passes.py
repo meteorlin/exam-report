@@ -4,7 +4,7 @@
 对不放心的页或块，另起一个 subagent 只看小图复读，再用本脚本比。
 
 用法（抽检某一段）：
-  python compare_passes.py --run runs/<ts> --student <姓名> --page 1 \
+  python compare_passes.py --batch 工作区/批次/<卷面标识> --student <姓名> --page 1 \
       --pass1 02-scan/<姓名>/transcribe-section-<区段>.xml \
       --pass2 02-scan/<姓名>/recheck/<区段>.xml \
       --out work/verify-<区段>.xml --write
@@ -19,11 +19,16 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bootstrap import ensure as _ensure_runtime  # noqa: E402
+
+_ensure_runtime()
 
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import find_run_dir, log, norm_text  # noqa: E402
+from common import find_batch_dir, log, norm_text  # noqa: E402
 
 
 def read_blocks(path: Path) -> dict[str, dict]:
@@ -78,7 +83,7 @@ def kind_of(a: dict, b: dict) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run")
+    ap.add_argument("--batch", "--run", dest="batch")
     ap.add_argument("--student", required=True)
     ap.add_argument("--page", type=int, required=True)
     ap.add_argument("--pass1", required=True)
@@ -87,7 +92,7 @@ def main() -> int:
     ap.add_argument("--write", action="store_true", help="写出 verify XML（默认只打印）")
     args = ap.parse_args()
 
-    run_dir = find_run_dir(args.run)
+    run_dir = find_batch_dir(args.batch)
     p1 = run_dir / args.pass1
     p2 = run_dir / args.pass2
     draw_blanks = load_draw_blanks(run_dir)

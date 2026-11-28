@@ -23,7 +23,7 @@
    - 抽文本时用 `--fig-dir <目录>` 把图导出来：脚本会把 WMF/EMF 元文件转成白底 PNG，
      文本里就地写成 `⟦图:ans-206.png⟧`。这类图不只是公式，也可能是曲线（曲线本身就是答案）。
    - 答案是这种图的空（文本里那个位置只有 `⟦图:...⟧`）：把导出的 PNG 放进
-     `题库/<年份>/figures/`，写 `<answerImage>figures/ans-206.png</answerImage>`，
+     `工作区/题库/<年份>/figures/`，写 `<answerImage>figures/ans-206.png</answerImage>`，
      `answerKind="image"`；答案文字写「（见答案图）」即可，不得空着。
    - `<answer>` 与 `<answerImage>` 至少有一个且必须对得上：文字答案不得配无关图，图答案不得配臆造文字。
    - 文本标 `（缺）` 而题面能唯一确定的（例如问某步的表达式、某守恒关系），
@@ -34,9 +34,9 @@
 3. 脚本校验：
 
    ```bash
-   python skill/scripts/validate_xml.py --schema paper --file 题库/<年>/paper.xml
-   python skill/scripts/link_answer_images.py --bank 题库 --source-dir <真题目录>
-   python skill/scripts/bank_figures.py --bank 题库 --source-dir <真题目录>
+   python skill/scripts/validate_xml.py --schema paper --file 工作区/题库/<年>/paper.xml
+   python skill/scripts/link_answer_images.py --bank 工作区/题库 --source-dir <真题目录>
+   python skill/scripts/bank_figures.py --bank 工作区/题库 --source-dir <真题目录>
    ```
 
 4. 终检（P0，必须做）：**让模型按题把这张卷子重做一遍**，逐个空比对自己写的答案：
@@ -45,7 +45,7 @@
    - 两个空答案一样但题面不同 → 多半是串位；
    - 图（`⟦图⟧` 位置的题图、答案图）与实际小问对不上 → 图绑错，重绑。
 
-   终检结论写进 `题库/<年>/source.json` 的 `self_check`，逐条列出被改过的空。
+   终检结论写进 `工作区/题库/<年>/source.json` 的 `self_check`，逐条列出被改过的空。
 
 ## 常见版式坑
 

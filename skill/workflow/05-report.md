@@ -5,11 +5,11 @@
 前置：`scores.json`、每个要出报告学生的 `analysis.xml`、`paper.xml`、`02-scan` 的块与 pass1；**已过 [05b 批次审阅](05b-review.md)**——教师完成转录校对、补丁落盘后方生成该版报告；未经校对时应先生成审阅页，不提前分发报告；不需要冻结记录。
 并发：`build_report.py` 生成共享的 `report.xml`，**只能串行一次**；`render_report.py` 按学生各执行一次，可以并行（每个学生只写自己的 `report.html`）。记一行 `log_parallel.py --stage 05 --units <学生数> --agents <数>`。
 
-命令：`build_report.py --run runs/<ts>`，再对每个学生执行 `render_report.py --run runs/<ts> --student <姓名> --out 05-report/<姓名>/report.html`。
+命令：`build_report.py --batch 工作区/批次/<卷面标识>`，再对每个学生执行 `render_report.py --batch 工作区/批次/<卷面标识> --student <姓名> --out 05-report/<姓名>/report.html`。
 
-修改判分、错因或 `04-analysis/<姓名>/practice.json` 之后无需重新执行识别：`python skill/scripts/rerender.py --run runs/<ts> [--student 李淼] [--lint]` 将重新执行上述两步。变式以 `practice.json` 为准，它按空覆盖 `analysis.xml`；两份均不存在时行为与先前一致。
+修改判分、错因或 `04-analysis/<姓名>/practice.json` 之后无需重新执行识别：`python skill/scripts/rerender.py --batch 工作区/批次/<卷面标识> [--student 李淼] [--lint]` 将重新执行上述两步。变式以 `practice.json` 为准，它按空覆盖 `analysis.xml`；两份均不存在时行为与先前一致。
 
-图的显示尺寸：**所有图统一高度**（题干图 52mm、练习图 62mm），宽度由宽高比自动算出，每行居中、放不下自动换行（`flex-wrap`），超过版心按 `max-width:100%` 等比缩。这样同一页里每张图的上下高度一致，不会出现「一张占半页、一张只有邮票大」。唯一例外是宽高比 > 3.2 的超宽图（工艺流程图、时间轴），改为占满行宽、高度自动，否则在固定高度的盒子里会被上下留白。图片的 `width`/`height` 属性只用来提供宽高比，不做 dpi 换算——按行宽/高度排版与屏幕、打印分辨率无关。**`--out` 是相对运行目录拼的**：写成 `runs/<ts>/05-report/...` 会落到 `runs/<ts>/runs/<ts>/...`。
+图的显示尺寸：**所有图统一高度**（题干图 52mm、练习图 62mm），宽度由宽高比自动算出，每行居中、放不下自动换行（`flex-wrap`），超过版心按 `max-width:100%` 等比缩。这样同一页里每张图的上下高度一致，不会出现「一张占半页、一张只有邮票大」。唯一例外是宽高比 > 3.2 的超宽图（工艺流程图、时间轴），改为占满行宽、高度自动，否则在固定高度的盒子里会被上下留白。图片的 `width`/`height` 属性只用来提供宽高比，不做 dpi 换算——按行宽/高度排版与屏幕、打印分辨率无关。**`--out` 是相对批次目录拼的**：写 `05-report/<姓名>/report.html` 就行；把批次目录再写一遍会拼成 `…/<卷面标识>/工作区/批次/…`。
 产出：`05-report/report.xml`、每生一份 `05-report/<姓名>/report.html`。
 下游：06 冻结与 07 强校验；报告一改，冻结要重来。
 
@@ -23,7 +23,7 @@
 2. 装配报告 XML：
 
 ```
-python skill/scripts/build_report.py --run runs/<ts>
+python skill/scripts/build_report.py --batch 工作区/批次/<卷面标识>
 ```
 
 `build_report.py` 从 score、analysis、refine、transcribe 与 `scores.json` 取数：错题卡、答案、学生作答、截图路径、聚类、识别提醒、班级汇总与教师分析文本（`05-report/teacher.txt`）。
@@ -31,7 +31,7 @@ python skill/scripts/build_report.py --run runs/<ts>
 3. 逐生渲染：
 
 ```
-python skill/scripts/render_report.py --run runs/<ts> --student <姓名> --out 05-report/<姓名>/report.html
+python skill/scripts/render_report.py --batch 工作区/批次/<卷面标识> --student <姓名> --out 05-report/<姓名>/report.html
 ```
 
 每个学生一份独立 HTML；`--student` 只保留该生的识别提醒、得分表、热力图行、考点、聚类与错题卡，报告里不出现其他学生的姓名、分数、聚类或教师分析。班级平均可作为背景，但不能把另一生的原始数据带进来。`report.xml` 仍是整批一份，脚本从同一份数据过滤。
@@ -70,7 +70,7 @@ python skill/scripts/render_report.py --run runs/<ts> --student <姓名> --out 0
 2. 单文件 HTML，图片 base64 内嵌，无外部链接。
 3. 错题卡数量等于归因条目数：一条归因一张卡，同一归因覆盖的多个空并列在卡内，不按空拆卡；每张都有截图与配题。
 4. 识别提醒没有空题号或空号。
-5. **报告体检通过**：`python skill/scripts/report_lint.py --run runs/<ts>` 退出码 0。它查四类会露到老师眼前的问题——同一句重复、未渲染标记（`表格｜`、`表：`、`｜`、`［图］`、`^{`、`_{`）、选项没分行、表格列数不一致、聚类卡互相嵌套；`verify_pack.py` 也调用它。
+5. **报告体检通过**：`python skill/scripts/report_lint.py --batch 工作区/批次/<卷面标识>` 退出码 0。它查四类会露到老师眼前的问题——同一句重复、未渲染标记（`表格｜`、`表：`、`｜`、`［图］`、`^{`、`_{`）、选项没分行、表格列数不一致、聚类卡互相嵌套；`verify_pack.py` 也调用它。
 6. **独立复读**：交付前让一个空上下文 subagent 按本文件与 `prompts/08-report.md` 把两份报告从头读到尾，逐空核对题干/选项/图/作答/答案/配题是否自洽，出四列偏差表；有阻断项就改完重渲染、重冻结再复读。
 7. **渲染体检**：练习图必须有图注；报告里统一称「参考答案」；多图练习的 `practice/figure` 用分号分隔并逐张存在。
 

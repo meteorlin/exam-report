@@ -63,7 +63,7 @@ python skill/scripts/apply_review_patch.py --batch 工作区/批次/<卷面标�
 
 ```bash
 python skill/scripts/release.py --batch 工作区/批次/<卷面标识> --check
-python skill/scripts/release.py --batch 工作区/批次/<卷面标识> --write [--students 李淼,王昕]
+python skill/scripts/release.py --batch 工作区/批次/<卷面标识> --write [--students 学生甲,学生乙]
 ```
 
 改动落盘即生效，没有“未解决”状态，准出不再被阻断。`release.py --write` 汇总审阅历史写 `_ui/release/recheck-r<轮次>.json` 与 `.md`，记录每份报告的哈希；轮次变化时把旧版 `05-report` 归档到 `_ui/archive/`。准出后仍需 `freeze_check.py` 重新冻结。

@@ -30,7 +30,7 @@
 ```json
 {
   "verifier": {"kind": "subagent", "context": "empty", "id": "<你的 agent id>"},
-  "student": "王昕",
+  "student": "学生乙",
   "page": 2,
   "blanks": [
     {"id": "18(4)", "candidate": "（空答）", "verdict": "fixed", "corrected": "C", "note": ""},

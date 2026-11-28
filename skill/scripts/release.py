@@ -2,7 +2,7 @@
 
 用法：
   python release.py --batch 工作区/批次/<卷面标识> --check
-  python release.py --batch 工作区/批次/<卷面标识> --write [--students 李淼,王昕]
+  python release.py --batch 工作区/批次/<卷面标识> --write [--students 学生甲,学生乙]
 
 审阅页是逐字段编辑，落盘即生效，因此这里不再有“未解决评论”的阻断；
 清单列出这一轮改过哪些空、改前改后是什么，作为准出与日后 recheck 的凭证。

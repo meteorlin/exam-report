@@ -1,0 +1,31 @@
+exam-report（学情报告 skill）
+Copyright 2026 meteorlin
+
+本产品包含或依赖下列第三方组件，其版权与许可归各自作者所有。分发本产品或基于本产品的衍生作品时，
+请随附本 NOTICE 与 LICENSE。
+
+1. MinerU（https://github.com/opendatalab/MinerU）
+   许可：Apache License 2.0，并附 MinerU Open Source License 附加条款。要点：
+   - 商业用途无需单独许可；当您及关联方按合并口径月活跃用户超过 1 亿，或月总收入超过 2000 万美元时，
+     须在继续使用前取得 MinerU Team 的单独商业许可。
+   - 基于 MinerU 向第三方提供在线服务时，须在产品界面或公开文档的显著位置标明使用了 MinerU。
+   本仓库不分发 MinerU 源码或其虚拟环境，首次部署时由 skill/scripts/layout_setup.py 安装。
+
+2. 版面检测与 OCR 权重
+   PP-DocLayoutV2（版面检测）与 PP-OCRv6（文字识别）的 ONNX 权重，来自 OpenDataLab/MinerU-4_models_onnx，
+   上游为 PaddlePaddle / PaddleOCR。本仓库不随附权重；首次部署时由
+   skill/scripts/layout_setup.py 与 ocr_setup.py 从 ModelScope 或 hf-mirror 下载，
+   其许可以上述发布页的声明为准。
+
+3. Python 依赖
+   onnxruntime（MIT）、lxml（BSD-3-Clause）、Pillow（MIT-CMU）、numpy（BSD-3-Clause 等）、
+   onnx（Apache-2.0）、protobuf（BSD-3-Clause）、shapely（BSD-3-Clause）、pyclipper（MIT）、
+   python-docx（MIT）、pydantic（MIT）、PyYAML（MIT）等。版本与完整清单见仓库根目录 THIRD_PARTY.md。
+
+4. 外部命令
+   pdftoppm / pdftotext（Poppler，GPL-2.0）、Ghostscript（AGPL-3.0）。
+   本仓库仅以独立进程调用这些程序，不链接、不分发；需要时由使用者自行安装。
+
+5. 数据与示例
+   本仓库不含高考真题、学生答题卡与工作区产物；文档与示例使用“学生甲”“学生乙”这类脱敏称呼。
+   数据与隐私口径见仓库根目录 DATA.md。

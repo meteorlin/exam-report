@@ -12,9 +12,9 @@
 用法：
 
 ```bash
-python skill/scripts/review_cards.py --batch 工作区/批次/<卷面标识> --student 王昕 --page 2
+python skill/scripts/review_cards.py --batch 工作区/批次/<卷面标识> --student 学生乙 --page 2
 # 把 cards.json 与各张卡交给空上下文 subagent（prompts/02b-verify-cards.md）
-python skill/scripts/review_cards.py --batch 工作区/批次/<卷面标识> --student 王昕 --page 2 --check
+python skill/scripts/review_cards.py --batch 工作区/批次/<卷面标识> --student 学生乙 --page 2 --check
 ```
 """
 from __future__ import annotations

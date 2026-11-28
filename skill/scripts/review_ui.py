@@ -2,7 +2,7 @@
 
 用法：
   python review_ui.py --batch 工作区/批次/<卷面标识>
-  python review_ui.py --batch 工作区/批次/<卷面标识> --students 李淼,王昕
+  python review_ui.py --batch 工作区/批次/<卷面标识> --students 学生甲,学生乙
 
 能改三样：学生作答（转录）、得分、错因。参考答案只读。截图挂在每题右侧，
 大图、固定在视口里，滚到哪都能看见。

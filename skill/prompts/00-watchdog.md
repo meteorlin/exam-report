@@ -35,7 +35,7 @@ markdown 表格，四列，一行一条偏差：
 
 | 阶段 | 违反的条款 | 偏差 | 怎么改 |
 | --- | --- | --- | --- |
-| 2 | 02-recognition 闸门第 2 条 | 李淼 第1页 缺 pass2 读数 | 另起一次读数写 read-李淼-p1-pass2.json，重新执行 read_store.py --read2 |
+| 2 | 02-recognition 闸门第 2 条 | 学生甲 第1页 缺 pass2 读数 | 另起一次读数写 read-学生甲-p1-pass2.json，重新执行 read_store.py --read2 |
 
 规则外但明显做错的，另起一节「规则没写到，但这一步做错了」，最多三条，每条给出证据文件与位置。
 

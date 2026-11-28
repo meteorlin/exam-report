@@ -5,7 +5,7 @@
 
 用法：
   python rerender.py --batch 工作区/批次/<卷面标识>
-  python rerender.py --batch 工作区/批次/<卷面标识> --student 李淼,王昕
+  python rerender.py --batch 工作区/批次/<卷面标识> --student 学生甲,学生乙
   python rerender.py --batch 工作区/批次/<卷面标识> --lint
 
 退出码：0 通过；2 任一步失败或一致性检查不过。

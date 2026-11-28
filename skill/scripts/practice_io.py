@@ -2,7 +2,7 @@
 
 文件结构：
 {
-  "kind": "practice", "version": 1, "student": "李淼",
+  "kind": "practice", "version": 1, "student": "学生甲",
   "items": [{"blank": "17(3)", "variant": "...", "gap": "",
              "stem": "...", "answer": "...", "solution": "...", "figure": "..."}]
 }

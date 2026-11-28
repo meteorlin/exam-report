@@ -4,7 +4,7 @@
 analysis.xml 本身不动，cause 与判分不会被顺手改掉。
 
 用法：
-  python split_practice.py --batch 工作区/批次/<卷面标识> [--student 李淼] [--force]
+  python split_practice.py --batch 工作区/批次/<卷面标识> [--student 学生甲] [--force]
 
 输出：04-analysis/<姓名>/practice.json
 """

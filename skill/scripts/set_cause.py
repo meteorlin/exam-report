@@ -3,8 +3,8 @@
 模型把老师的话翻成新的 cause 文本后，用它落盘；只改 analysis.xml，不碰判分。
 
 用法：
-  python set_cause.py --batch 工作区/批次/<卷面标识> --student 王昕 --blank "17(3)" --text "新的归因…"
-  python set_cause.py --batch ... --student 王昕 --blank "17(3)" --text "…" --reply c-0007
+  python set_cause.py --batch 工作区/批次/<卷面标识> --student 学生乙 --blank "17(3)" --text "新的归因…"
+  python set_cause.py --batch ... --student 学生乙 --blank "17(3)" --text "…" --reply c-0007
 """
 from __future__ import annotations
 

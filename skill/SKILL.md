@@ -255,3 +255,9 @@ python skill/scripts/workspace_index.py --build
 只做其中一步：按上表打开对应 workflow，文件开头的「单独运行」写了前置输入与命令。
 
 运行完整批次：先读 [workflow/README.md](workflow/README.md) 的「独立运行与串行」，再按阶段顺序执行 0b、1、1b、2 到 7。
+
+## 许可
+
+本 skill 的代码、提示词、模板与文档按 Apache License 2.0 发布，全文见同目录 `LICENSE`；
+第三方组件与模型权重的署名与许可见同目录 `NOTICE` 与 `THIRD_PARTY.md`；
+数据与隐私口径见同目录 `DATA.md`（这三份与仓库根目录的同名文件一致，以根目录为准）。

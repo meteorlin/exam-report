@@ -7,7 +7,7 @@
 
 命令：`build_report.py --batch 工作区/批次/<卷面标识>`，再对每个学生执行 `render_report.py --batch 工作区/批次/<卷面标识> --student <姓名> --out 05-report/<姓名>/report.html`。
 
-修改判分、错因或 `04-analysis/<姓名>/practice.json` 之后无需重新执行识别：`python skill/scripts/rerender.py --batch 工作区/批次/<卷面标识> [--student 李淼] [--lint]` 将重新执行上述两步。变式以 `practice.json` 为准，它按空覆盖 `analysis.xml`；两份均不存在时行为与先前一致。
+修改判分、错因或 `04-analysis/<姓名>/practice.json` 之后无需重新执行识别：`python skill/scripts/rerender.py --batch 工作区/批次/<卷面标识> [--student 学生甲] [--lint]` 将重新执行上述两步。变式以 `practice.json` 为准，它按空覆盖 `analysis.xml`；两份均不存在时行为与先前一致。
 
 图的显示尺寸：**所有图统一高度**（题干图 52mm、练习图 62mm），宽度由宽高比自动算出，每行居中、放不下自动换行（`flex-wrap`），超过版心按 `max-width:100%` 等比缩。这样同一页里每张图的上下高度一致，不会出现「一张占半页、一张只有邮票大」。唯一例外是宽高比 > 3.2 的超宽图（工艺流程图、时间轴），改为占满行宽、高度自动，否则在固定高度的盒子里会被上下留白。图片的 `width`/`height` 属性只用来提供宽高比，不做 dpi 换算——按行宽/高度排版与屏幕、打印分辨率无关。**`--out` 是相对批次目录拼的**：写 `05-report/<姓名>/report.html` 就行；把批次目录再写一遍会拼成 `…/<卷面标识>/工作区/批次/…`。
 产出：`05-report/report.xml`、每生一份 `05-report/<姓名>/report.html`。

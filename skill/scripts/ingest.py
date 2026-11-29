@@ -268,6 +268,7 @@ def main() -> int:
                     help="答案 PDF 只取这些页，如 13-24；同一个 PDF 兼作卷面时必填")
     ap.add_argument("--topics", default="",
                     help="考点枚举表 CSV（放哪都行）；登记进批次的 00-topics.json，score/verify_pack 直接取")
+    ap.add_argument("--subject", default="", help="学科名，默认取确认清单或工作区登记")
     ap.add_argument("--force", action="store_true",
                     help="跳过执行前确认清单（只给回归测试用，正式交付不得用）")
     ap.add_argument("--no-reuse-paper", action="store_true",
@@ -276,6 +277,7 @@ def main() -> int:
 
     manifest = {} if args.force else load_preflight()
     confirmed_name = (manifest.get("batch") or {}).get("name") or ""
+    subject = ws.resolve_subject((manifest.get("subject") or args.subject) or "", ws.root())
 
     # 确认过的输入直接沿用：试卷、答题卡、答案与页段都不必在 ingest 再写一遍
     if manifest:
@@ -323,11 +325,14 @@ def main() -> int:
             log(run_dir, f"[ingest] 复用卷面资产：{paper_id}（{reuse['sha256'][:12]}），"
                          f"跳过卷面与答案的重新转换")
 
+    topics_file = (Path(args.topics) if args.topics and Path(args.topics).is_file()
+                   else ws.find_topics(subject))
     write_json(run_dir / "00-workspace.json", {
         "workspace": str(ws.root()),
+        "subject": subject,
         "bank": str(ws.resolve_bank(None) or ws.bank_dir()),
-        "knowledge": str(ws.knowledge_dir()),
-        "topics": str(ws.topics_path()),
+        "knowledge": str(ws.subject_dir(subject)),
+        "topics": str(topics_file or ws.topics_path(subject)),
         "batch": run_dir.name,
         "paper_id": paper_id,
     })
@@ -335,6 +340,7 @@ def main() -> int:
         "version": 1,
         "batch": run_dir.name,
         "paper_id": paper_id,
+        "subject": subject,
         "paper": {
             "asset": str(ws.paper_dir(paper_id)) if paper_id else "",
             "sha256": reuse["sha256"] if reuse else "",
@@ -345,8 +351,8 @@ def main() -> int:
             "years": ws.bank_years(ws.resolve_bank(None)),
         },
         "topics": {
-            "path": str(ws.topics_path()) if ws.topics_path().is_file() else "",
-            "sha256": sha256_file(ws.topics_path()) if ws.topics_path().is_file() else "",
+            "path": str(topics_file) if topics_file else "",
+            "sha256": sha256_file(topics_file) if topics_file else "",
         },
         "inputs": {
             "paper_source": str(data_paper),
@@ -477,9 +483,9 @@ def main() -> int:
         }
         write_json(run_dir / "00-env.json", env)
 
-        # 考点枚举表是用户资产，放哪都行；登记一份，下游不必再猜路径。
-        # 没显式给时按 EXAM_TOPICS > 工作区同名 CSV > 项目根唯一 CSV 找。
-        tpath = resolve_topics(args.topics or None, run_dir)
+        # 考点枚举表是用户资产，按学科放在 工作区/学科/<学科>/；登记一份，下游不必再猜路径。
+        # 没显式给时按 EXAM_TOPICS > 学科目录 > 旧版目录/项目根 CSV 找。
+        tpath = resolve_topics(args.topics or None, run_dir, subject=subject)
         if tpath:
             registered = None
             for base, label in ((ws.root(), "工作区"), (PROJECT_ROOT, "项目根")):

@@ -5,20 +5,25 @@
 
 ```text
 <工作区>/
-  workspace.json          工作区登记：版本、创建时间、题库/知识点/批次位置、引擎
+  workspace.json          工作区登记：版本、学科、题库/学科/批次位置、引擎
   00-preflight.json       本次执行的确认清单（pending / confirmed）
+  学科/<学科>/             学科相关的长期资产
+    考点枚举表.csv          知识点本体（编号、名称、上级考点…），用户维护、只增不改
+    考点树.md               由本体生成的考点树，不含批次数据
+    跨批次统计.md           跨批次的失分与典型错因（可重建）
+    knowledge.json          考点 → 题目、失分、错因模式的索引
   题库/<年份>/             抽取出来的题目，跨年累加
     paper.xml figures.json source.json figures/
-  知识点/                 总结出来的知识点
-    knowledge.json        考点 → 题目、失分、错因模式的索引
-    <知识板块>.md          每个板块一份摘要
-  批次/<卷面标识>/         一份卷子一个批次：01-paper、02-scan…05-report、work
+  试卷/<卷面标识>/         卷面资产：paper.xml、figures/、页图、asset.json（跨班复用）
+  批次/<卷面标识>/         一份卷子一个批次：01-paper、02-scan…06-review、work
+    04-analysis/知识点.md   本批知识点与失分，留在批次内
 ```
 
 路径优先级：显式参数 > 环境变量 > 工作区默认值。
 
     EXAM_WORKSPACE   工作区根目录，默认 <项目根>/工作区
     EXAM_BANK        题库目录，默认 <工作区>/题库
+    EXAM_SUBJECT     学科名，默认取工作区登记，再退回「未分学科」
     EXAM_BATCH       默认批次目录（不给 --batch 时使用）
 
 只依赖标准库，供 help/preflight 等脚本在未装 numpy 的主环境里调用。
@@ -28,13 +33,16 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import time
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 WORKSPACE_NAME = "工作区"
 BANK_NAME = "题库"
-KNOWLEDGE_NAME = "知识点"
+SUBJECTS_NAME = "学科"
+KNOWLEDGE_NAME = "知识点"          # 旧版目录名，只用于迁移
+DEFAULT_SUBJECT = "未分学科"
 PAPERS_NAME = "试卷"
 BATCHES_NAME = "批次"
 TOPICS_NAME = "考点枚举表.csv"
@@ -68,12 +76,112 @@ def bank_dir(base: Path | None = None) -> Path:
     return (base or root()) / BANK_NAME
 
 
-def knowledge_dir(base: Path | None = None) -> Path:
+def subjects_dir(base: Path | None = None) -> Path:
+    """学科目录：每个学科一份考点表与跨批次统计。"""
+    return (base or root()) / SUBJECTS_NAME
+
+
+def legacy_knowledge_dir(base: Path | None = None) -> Path:
+    """旧版知识点目录，仅用于迁移旧表；新结构不再往里写。"""
     return (base or root()) / KNOWLEDGE_NAME
 
 
-def batches_dir(base: Path | None = None) -> Path:
-    return (base or root()) / BATCHES_NAME
+def list_subjects(base: Path | None = None) -> list[str]:
+    d = subjects_dir(base)
+    if not d.is_dir():
+        return []
+    return sorted(p.name for p in d.iterdir()
+                  if p.is_dir() and not p.name.startswith((".", "_")))
+
+
+def subject_of_topics(path: str | Path | None) -> str:
+    """从 .../学科/<学科>/考点枚举表.csv 推断学科名；不是这种路径返回空。"""
+    if not path:
+        return ""
+    p = Path(str(path))
+    if p.name == TOPICS_NAME and len(p.parts) >= 3 and p.parts[-3] == SUBJECTS_NAME:
+        return p.parts[-2]
+    return ""
+
+
+def resolve_subject(explicit: str = "", base: Path | None = None) -> str:
+    """学科名：显式 > EXAM_SUBJECT > 工作区登记 > 登记里的考点表路径 > 唯一学科目录 > 未分学科。"""
+    for cand in (explicit, os.environ.get("EXAM_SUBJECT")):
+        s = str(cand or "").strip()
+        if s:
+            return slug(s, DEFAULT_SUBJECT)
+    meta = read_meta(base)
+    s = str(meta.get("subject") or "").strip()
+    if s:
+        return slug(s, DEFAULT_SUBJECT)
+    inferred = subject_of_topics(meta.get("topics"))
+    if inferred:
+        return slug(inferred, DEFAULT_SUBJECT)
+    subs = list_subjects(base)
+    if len(subs) == 1:
+        return subs[0]
+    return DEFAULT_SUBJECT
+
+
+def subject_dir(subject: str = "", base: Path | None = None) -> Path:
+    return subjects_dir(base) / resolve_subject(subject, base)
+
+
+def knowledge_dir(subject: str = "", base: Path | None = None) -> Path:
+    """知识点目录：等同于学科目录，保留旧名给调用方。"""
+    return subject_dir(subject, base)
+
+
+def legacy_topics_path(base: Path | None = None) -> Path:
+    return legacy_knowledge_dir(base) / TOPICS_NAME
+
+
+def topics_path(subject: str = "", base: Path | None = None) -> Path:
+    """考点枚举表：学科目录里长期维护的知识点本体，只增不改。"""
+    return subject_dir(subject, base) / TOPICS_NAME
+
+
+def find_topics(subject: str = "", base: Path | None = None) -> Path | None:
+    """找当前学科的考点表；没有就退到工作区唯一一张表或旧版表，找不到返回 None。"""
+    subj = resolve_subject(subject, base)
+    p = topics_path(subj, base)
+    if p.is_file():
+        return p
+    others = [topics_path(s, base) for s in list_subjects(base) if s != subj]
+    existing = [x for x in others if x.is_file()]
+    if len(existing) == 1:
+        return existing[0]
+    legacy = legacy_topics_path(base)
+    if legacy.is_file():
+        return legacy
+    return None
+
+
+def migrate_legacy_knowledge(base: Path | None = None, subject: str = "") -> dict:
+    """把旧版 工作区/知识点/考点枚举表.csv 迁进学科目录，并清掉旧版的派生 md/json。"""
+    subj = resolve_subject(subject, base)
+    src = legacy_topics_path(base)
+    dst = topics_path(subj, base)
+    moved = False
+    if src.is_file() and not dst.is_file():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        moved = True
+    removed: list[str] = []
+    legacy_dir = legacy_knowledge_dir(base)
+    if dst.is_file() and legacy_dir.is_dir():
+        # 旧版的 知识点.md/统计.md/knowledge.json 与 <板块>.md 都由 knowledge.py 重建
+        for p in [legacy_dir / n for n in ("知识点.md", "统计.md", "knowledge.json")]:
+            if p.is_file():
+                p.unlink()
+                removed.append(str(p))
+        for p in legacy_dir.glob("*.md"):
+            p.unlink()
+            removed.append(str(p))
+        if not any(legacy_dir.iterdir()):
+            legacy_dir.rmdir()
+    return {"moved": moved, "subject": subj, "from": str(src), "to": str(dst),
+            "removed": removed}
 
 
 def papers_dir(base: Path | None = None) -> Path:
@@ -92,9 +200,8 @@ def list_papers(base: Path | None = None) -> list[Path]:
     return sorted(p for p in d.iterdir() if p.is_dir() and not p.name.startswith((".", "_")))
 
 
-def topics_path(base: Path | None = None) -> Path:
-    """考点枚举表：工作区里长期维护的知识点清单，只增不改。"""
-    return knowledge_dir(base) / TOPICS_NAME
+def batches_dir(base: Path | None = None) -> Path:
+    return (base or root()) / BATCHES_NAME
 
 
 def index_path(base: Path | None = None) -> Path:
@@ -218,20 +325,28 @@ def now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
 
-def ensure_layout(base: Path | None = None) -> dict:
-    """建齐题库/知识点/试卷/批次四级目录，并登记工作区；已有登记不覆盖创建时间。"""
+def ensure_layout(base: Path | None = None, subject: str = "") -> dict:
+    """建齐学科/题库/试卷/批次目录，迁移旧表并登记工作区；不覆盖创建时间。"""
     base = (base or root()).resolve()
-    for d in (bank_dir(base), knowledge_dir(base), papers_dir(base), batches_dir(base)):
+    subj = resolve_subject(subject, base)
+    for d in (bank_dir(base), subjects_dir(base), subject_dir(subj, base),
+              papers_dir(base), batches_dir(base)):
         d.mkdir(parents=True, exist_ok=True)
+    migrated = migrate_legacy_knowledge(base, subj)
     meta = read_meta(base)
     meta.setdefault("version", 1)
     meta.setdefault("created_at", now_iso())
     meta["updated_at"] = now_iso()
     meta["root"] = str(base)
     meta["bank"] = BANK_NAME
-    meta["knowledge"] = KNOWLEDGE_NAME
+    meta["subjects"] = SUBJECTS_NAME
+    meta["subject"] = subj
+    meta["knowledge"] = f"{SUBJECTS_NAME}/{subj}"
     meta["papers"] = PAPERS_NAME
     meta["batches"] = BATCHES_NAME
+    if migrated.get("moved"):
+        meta["legacy_knowledge_migrated_at"] = now_iso()
+        meta["legacy_knowledge_migrated_from"] = migrated["from"]
     write_meta(meta, base)
     return meta
 
@@ -258,18 +373,21 @@ def bank_years(bank: Path | None) -> list[str]:
 
 
 def describe(base: Path | None = None) -> dict:
-    """给 help/preflight 用的一句话状态：工作区、题库年份、卷面、知识点表、批次数。"""
+    """给 help/preflight 用的一句话状态：工作区、学科、题库年份、卷面、考点表、批次数。"""
     base = (base or root()).resolve()
     bank = resolve_bank(None, base)
     papers = [p.name for p in list_papers(base)]
+    subj = resolve_subject("", base)
+    topics = find_topics(subj, base)
     return {
         "root": str(base),
         "exists": base.is_dir(),
+        "subject": subj,
         "bank": str(bank) if bank else "",
         "bank_years": bank_years(bank),
         "papers": papers,
-        "topics": str(topics_path(base)) if topics_path(base).is_file() else "",
-        "knowledge": (knowledge_dir(base) / "knowledge.json").is_file(),
+        "topics": str(topics) if topics else "",
+        "knowledge": (subject_dir(subj, base) / "knowledge.json").is_file(),
         "index": index_path(base).is_file(),
         "batches": [p.name for p in list_batches(base)],
         "latest": (latest_batch(base).name if latest_batch(base) else ""),

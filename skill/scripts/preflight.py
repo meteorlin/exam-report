@@ -3,7 +3,7 @@
 只做三件事：
 
 1. 体检：版面引擎与 OCR 是否就绪，工作区能否写。
-2. 定位：工作区、题库、知识点、试卷、答案、学生答题卡、考点表各自的真实路径；
+2. 定位：工作区、学科、题库、试卷、答案、学生答题卡、考点表各自的真实路径；
    能在数据目录里发现唯一候选就用它，多个候选就列出来要求显式指定。
 3. 落清单：写成 `工作区/00-preflight.json`，状态 `pending`，退出码 3。
    用户逐项确认后带 `--confirm` 再跑一次，状态改 `confirmed`，清单同时复制进批次目录，
@@ -150,6 +150,8 @@ def build(args) -> dict:
     data_dir = (Path(os.environ["EXAM_DATA_DIR"]).resolve() if os.environ.get("EXAM_DATA_DIR")
                 else ws.PROJECT_ROOT / "data")
     found = discover(data_dir)
+    subject = ws.resolve_subject(args.subject, base)
+    subject_root = ws.subject_dir(subject, base)
 
     paper, paper_many = pick(args.paper, found["documents"] + found["image_papers"])
     # 答案取唯一候选也照常列出；卷面没定时它只是候选，等卷面定了再核对是不是同一份
@@ -163,9 +165,11 @@ def build(args) -> dict:
     bank = ws.resolve_bank(args.bank, base)
     try:
         from common import resolve_topics
-        topics = resolve_topics(args.topics or None, None)
+        topics = resolve_topics(args.topics or None, None, subject=subject)
     except Exception:  # noqa: BLE001
         topics = Path(args.topics).resolve() if args.topics else None
+    topics_default = ws.topics_path(subject, base)
+    legacy_topics = ws.legacy_topics_path(base)
 
     batch_name = ws.slug(args.batch, "") or (ws.default_batch_name(paper) if paper else "")
     batch_path = ws.batch_dir(batch_name, base) if batch_name else None
@@ -249,6 +253,15 @@ def build(args) -> dict:
                      "或先把这份 PDF 拆成两份。")
     if paper is not None and paper.is_dir():
         notes.append("试卷是图片目录：同一份卷子只选一种源，不用再传 PDF/DOCX。")
+    if legacy_topics.is_file() and not topics_default.is_file():
+        if subject == ws.DEFAULT_SUBJECT:
+            notes.append(f"发现旧版 工作区/知识点/考点枚举表.csv：学科还没定，确认时迁到 "
+                         f"工作区/学科/{subject}/。建议先用 --subject <学科>（如 化学）再确认。")
+        else:
+            notes.append(f"发现旧版 工作区/知识点/考点枚举表.csv：确认时迁到 {topics_default}。")
+    elif not topics and not topics_default.is_file() and subject == ws.DEFAULT_SUBJECT:
+        notes.append("学科还没定：考点表会放在 工作区/学科/未分学科/；"
+                     "用 --subject <学科>（如 化学）可归到对应学科目录。")
 
     return {
         "version": 1,
@@ -269,9 +282,15 @@ def build(args) -> dict:
                  "candidates": [str(p) for p in scan_many]},
         "bank": {"path": str(bank) if bank else "", "years": ws.bank_years(bank),
                  "mode": bank_mode},
-        "topics": {"path": str(topics) if topics else ""},
-        "knowledge": {"path": str(ws.knowledge_dir(base)),
-                      "exists": (ws.knowledge_dir(base) / "knowledge.json").is_file()},
+        "subject": subject,
+        "topics": {"path": str(topics) if topics else "",
+                   "default": str(topics_default),
+                   "legacy": str(legacy_topics) if legacy_topics.is_file() else "",
+                   "migrate_to": (str(topics_default)
+                                  if legacy_topics.is_file() and not topics_default.is_file()
+                                  else "")},
+        "knowledge": {"path": str(subject_root),
+                      "exists": (subject_root / "knowledge.json").is_file()},
         "batch": {"name": batch_name, "path": str(batch_path) if batch_path else "",
                   "exists": bool(batch_path and batch_path.is_dir())},
         "checks": checks,
@@ -313,8 +332,10 @@ def print_report(m: dict) -> None:
     line("题库", f"{m['bank']['path']}（已有 {m['bank']['years']}）" if m["bank"]["path"] and m["bank"]["years"]
          else (f"{m['bank']['path']}（尚未建库）" if m["bank"]["path"] else "无")
          + ("　→ 本次配题全部自编（已由用户确认）" if bank_mode == "self-made" else ""))
-    line("考点表", m["topics"]["path"] or "未提供（报告只显示编号）")
-    line("知识点", m["knowledge"]["path"] + ("" if m["knowledge"]["exists"] else "（首次执行后生成）"))
+    line("学科", m["subject"])
+    line("考点表", m["topics"]["path"] or
+         (m["topics"].get("default", "") + "（首次执行后生成）"))
+    line("学科目录", m["knowledge"]["path"] + ("" if m["knowledge"]["exists"] else "（首次执行后生成）"))
     line("批次", (m["batch"]["path"] + ("（已存在，会并进已有学生）" if m["batch"]["exists"] else "（将新建）"))
          if m["batch"]["path"] else "未定")
     print("─" * 78)
@@ -354,6 +375,8 @@ def confirm_command(m: dict) -> str:
         parts.append("--no-bank")
     if m["topics"]["path"]:
         parts.append(f'--topics "{m["topics"]["path"]}"')
+    if m.get("subject") and m["subject"] != ws.DEFAULT_SUBJECT:
+        parts.append(f'--subject "{m["subject"]}"')
     if m["batch"]["name"]:
         parts.append(f'--batch "{m["batch"]["name"]}"')
     parts.append("--confirm")
@@ -372,7 +395,8 @@ def main() -> int:
     ap.add_argument("--bank", default="", help="题库目录，默认 工作区/题库")
     ap.add_argument("--no-bank", action="store_true",
                     help="本次不建题库、配题全部自编：需要用户明确同意，同意后写进清单的 bank.mode")
-    ap.add_argument("--topics", default="", help="考点枚举表 CSV")
+    ap.add_argument("--topics", default="", help="考点枚举表 CSV，默认 工作区/学科/<学科>/考点枚举表.csv")
+    ap.add_argument("--subject", default="", help="学科名（如 化学），默认取工作区登记或 EXAM_SUBJECT")
     ap.add_argument("--batch", default="", help="批次名，默认取卷面文件名")
     ap.add_argument("--workspace", default="", help="工作区目录，默认 <项目根>/工作区")
     ap.add_argument("--confirm", action="store_true", help="用户已逐项确认，落 confirmed 清单")
@@ -403,8 +427,19 @@ def main() -> int:
     base = Path(m["workspace"]["path"])
     base.mkdir(parents=True, exist_ok=True)
     if args.confirm:
-        ws.ensure_layout(base)
+        ws.ensure_layout(base, m["subject"])
+        # 旧版 知识点/ 里的表在确认时迁进学科目录，清单要记迁移后的真实路径；
+        # 用户显式给了表就保留显式路径，不拿学科默认表覆盖它。
+        explicit_topics = (Path(args.topics).resolve()
+                           if args.topics and Path(args.topics).is_file() else None)
+        final_topics = explicit_topics or ws.find_topics(m["subject"], base)
+        if final_topics:
+            m["topics"]["path"] = str(final_topics)
+        subject_root = ws.subject_dir(m["subject"], base)
+        m["knowledge"]["path"] = str(subject_root)
+        m["knowledge"]["exists"] = (subject_root / "knowledge.json").is_file()
         meta = ws.read_meta(base)
+        meta["subject"] = m["subject"]
         meta["topics"] = m["topics"]["path"]
         meta["layout_home"] = m["engine"]["layout"]["home"]
         meta["batch"] = m["batch"]["name"]

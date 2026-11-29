@@ -1,6 +1,6 @@
-"""知识点：以工作区维护的考点枚举表为本体，另外派生跨批次的失分统计。
+"""知识点：以学科考点枚举表为本体，派生学科级知识树与跨批次统计，并按批次写本批知识点。
 
-知识点本体是 `工作区/知识点/考点枚举表.csv`：
+知识点本体是 `工作区/学科/<学科>/考点枚举表.csv`：
 
 ```text
 编号,名称,上级考点,首次出现的试卷,卷种或教材版本,备注
@@ -8,11 +8,13 @@ T01,某考点,某板块,2025年某卷,某版本,这条考点的适用范围或�
 ```
 
 这张表是用户资产，跨批次长期维护、只增不改；新卷子带进新考点时追加行，已有一行不改。
-脚本负责把它变成可读的知识点树，并把各批次的失分挂到考点上；统计部分随时可重建。
+脚本由它生成学科级 `考点树.md`（只读表，不含批次数据），把各批次失分并成 `跨批次统计.md`；
+带 `--batch` 时，再在本批 `04-analysis/知识点.md` 写这一批的考点覆盖、短板与错因。
 
 ```bash
-python skill/scripts/knowledge.py --sync          # 由 CSV 生成 知识点.md（只读表，不改它）
-python skill/scripts/knowledge.py --build         # sync + 统计.md（跨批次失分与典型错因）
+python skill/scripts/knowledge.py --sync          # 由 CSV 生成 考点树.md（只读表，不改它）
+python skill/scripts/knowledge.py --build         # 学科级：考点树.md、跨批次统计.md、knowledge.json
+python skill/scripts/knowledge.py --build --batch <卷面标识>   # 另写本批 04-analysis/知识点.md
 python skill/scripts/knowledge.py --check         # 表状态、覆盖情况、哪些 topic 还没进表
 python skill/scripts/knowledge.py --add-missing   # 把批次/题库里用到的未登记 topic 追加进表
 python skill/scripts/knowledge.py --init          # 表不存在时写一份只有表头的模板
@@ -22,7 +24,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 import os
 import re
@@ -37,7 +38,7 @@ _ensure_runtime()
 from lxml import etree  # noqa: E402
 
 import workspace as ws  # noqa: E402
-from common import load_topic_table, now_iso, read_json, resolve_topics, sha256_file, write_json  # noqa: E402
+from common import find_batch_dir, now_iso, read_json, sha256_file, write_json  # noqa: E402
 
 COLUMNS = ["编号", "名称", "上级考点", "首次出现的试卷", "卷种或教材版本", "备注"]
 TEMPLATE = "编号,名称,上级考点,首次出现的试卷,卷种或教材版本,备注\n"
@@ -49,13 +50,13 @@ def _short(text: str, limit: int = 90) -> str:
     return s if len(s) <= limit else s[:limit] + "…"
 
 
-def table_path(explicit: str = "", base: Path | None = None) -> Path:
-    """考点枚举表：显式 > EXAM_TOPICS > 工作区知识点目录 > 项目根散放 CSV。"""
-    for cand in (explicit, os.environ.get("EXAM_TOPICS"), ws.topics_path(base)):
+def table_path(explicit: str = "", base: Path | None = None, subject: str = "") -> Path:
+    """考点枚举表：显式 > EXAM_TOPICS > 学科目录 > 工作区唯一表/旧版表。"""
+    for cand in (explicit, os.environ.get("EXAM_TOPICS")):
         if cand and Path(cand).is_file():
             return Path(cand).resolve()
-    found = resolve_topics(None, None)
-    return Path(found).resolve() if found else ws.topics_path(base)
+    found = ws.find_topics(subject, base)
+    return Path(found).resolve() if found else ws.topics_path(subject, base)
 
 
 def read_table(path: Path) -> list[dict]:
@@ -155,14 +156,16 @@ def lookup(table: dict[str, dict], key: str) -> dict:
     return {}
 
 
-def build(batch_filter: str = "", bank_override: str = "", topics_override: str = "") -> dict:
+def build(batch_filter: str = "", bank_override: str = "",
+          topics_override: str = "", subject: str = "") -> dict:
     base = ws.root()
+    subj = ws.resolve_subject(subject, base)
     bank = ws.resolve_bank(bank_override or None, base)
     batches = ws.list_batches(base)
     if batch_filter:
         batches = [b for b in batches if b.name == batch_filter or b.name.startswith(batch_filter)]
 
-    path = table_path(topics_override, base)
+    path = table_path(topics_override, base, subj)
     rows = read_table(path)
     table = {r["编号"]: r for r in rows}
     bank_map = scan_bank(bank)
@@ -230,44 +233,49 @@ def build(batch_filter: str = "", bank_override: str = "", topics_override: str 
         b["lost"] = round(b["lost"], 2)
         b["rate"] = round((b["full"] - b["lost"]) / b["full"], 3) if b["full"] else None
 
+    students: set[str] = set()
+    for batch in batches:
+        scores_path = batch / "03-score" / "scores.json"
+        if scores_path.is_file():
+            try:
+                students |= set((read_json(scores_path).get("students") or {}).keys())
+            except Exception:  # noqa: BLE001
+                pass
+
     return {
         "version": 2,
         "generated_at": now_iso(),
         "workspace": str(base),
+        "subject": subj,
+        "batch_filter": batch_filter,
         "bank": str(bank) if bank else "",
         "topics_table": str(path) if path.is_file() else "",
         "topics_table_sha256": sha256_file(path) if path.is_file() else "",
         "batches": [b.name for b in batches],
+        "students": sorted(students),
         "unmapped": sorted(unmapped),
         "topics": topics,
         "blocks": blocks,
     }
 
 
-def write_outputs(data: dict) -> dict:
-    d = ws.knowledge_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    old_blocks: set[str] = set()
-    if (d / "knowledge.json").is_file():
-        try:
-            old_blocks = set((read_json(d / "knowledge.json").get("blocks") or {}).keys())
-        except Exception:  # noqa: BLE001
-            old_blocks = set()
-    write_json(d / "knowledge.json", data)
-    for name in old_blocks - set(data["blocks"]):
-        stale = d / f"{ws.slug(name, '未分类板块')}.md"
-        if stale.is_file():
-            stale.unlink()
-
-    # 1) 知识点.md：以考点枚举表为主的树，统计只作附注
-    lines = ["# 知识点", "",
+def _knowledge_md(data: dict) -> list[str]:
+    """学科级知识点树：只由考点枚举表生成，不混批次数据。"""
+    mapped = [t for t in data["topics"].values() if t["mapped"]]
+    active_blocks = [b for b in data["blocks"].values()
+                     if any(data["topics"][c]["mapped"] for c in b["topics"])]
+    lines = ["# 考点树", "",
              f"生成时间：{data['generated_at']}",
+             f"学科：{data['subject']}",
              f"考点枚举表：`{Path(data['topics_table']).name if data['topics_table'] else '未提供'}`"
-             f"（{len(data['topics'])} 个考点，{len(data['blocks'])} 个板块）",
+             f"（{len(mapped)} 个考点，{len(active_blocks)} 个板块）",
              "", "## 板块与考点", ""]
     for block, b in sorted(data["blocks"].items(), key=lambda kv: (-len(kv[1]["topics"]), kv[0])):
+        codes = [c for c in b["topics"] if data["topics"][c]["mapped"]]
+        if not codes:
+            continue
         lines += [f"### {block}", ""]
-        for code in b["topics"]:
+        for code in codes:
             t = data["topics"][code]
             bits = [f"{code} {t['name']}"]
             if t["first_paper"]:
@@ -276,17 +284,14 @@ def write_outputs(data: dict) -> dict:
                 bits.append(_short(t["note"], 60))
             lines.append("1. " + "；".join(bits))
         lines.append("")
-    if data["unmapped"]:
-        lines += ["## 未进表的考点", "",
-                  "下面这些 topic 出现在题库或批次里，但考点枚举表没有登记，"
-                  "跑 `knowledge.py --add-missing` 可以追加：", ""]
-        lines += [f"1. {x}" for x in data["unmapped"]]
-        lines.append("")
-    (d / "知识点.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return lines
 
-    # 2) 统计.md：跨批次失分与典型错因，随时可重建
-    stats = ["# 考点统计（由批次现算）", "",
+
+def _stats_md(data: dict) -> list[str]:
+    """学科级统计：跨批次的失分与典型错因，随时可重建。"""
+    stats = ["# 考点统计（跨批次，由批次现算）", "",
              f"生成时间：{data['generated_at']}",
+             f"学科：{data['subject']}",
              f"题库：{data['bank'] or '未建'}；批次：{'、'.join(data['batches']) or '无'}",
              "", "## 板块失分", "",
              "| 知识板块 | 考点 | 题库题数 | 覆盖分 | 失分 | 得分率 |",
@@ -307,36 +312,69 @@ def write_outputs(data: dict) -> dict:
         stats += ["", "## 典型错因", ""]
         for i, c in enumerate(causes[:MAX_CAUSE_SAMPLES * 3], 1):
             stats.append(f"{i}. {c['batch']}·{c['student']}·{c['blank']}：{_short(c['cause'])}")
-    stats += ["", "每个板块的短板与练法见同目录下的 `<板块>.md`。"]
-    (d / "统计.md").write_text("\n".join(stats) + "\n", encoding="utf-8")
+    if data["unmapped"]:
+        stats += ["", "## 未进表的考点", "",
+                  "下面这些 topic 出现在题库或批次里，但考点枚举表没有登记，"
+                  "跑 `knowledge.py --add-missing --subject <学科>` 可以追加：", ""]
+        stats += [f"1. {x}" for x in data["unmapped"]]
+    stats.append("")
+    return stats
 
-    for name, b in data["blocks"].items():
-        out = [f"# {name}", "",
-               f"覆盖 {b['full']:g} 分，失分 {b['lost']:g} 分"
-               + (f"，得分率 {b['rate']:.0%}" if b["rate"] is not None else ""), "",
-               "## 考点", ""]
-        for code in b["topics"]:
-            t = data["topics"][code]
-            rate = f"，得分率 {t['rate']:.0%}" if t["rate"] is not None else ""
-            out.append(f"1. {code} {t['name']}：题库 {len(t['bank'])} 题，"
-                       f"失分 {t['lost']:g}{rate}")
-        weak = [c for c in b["clusters"] if c["lost"] > 0]
-        if weak:
-            out += ["", "## 常见短板", ""]
-            for i, c in enumerate(sorted(weak, key=lambda x: -x["lost"]), 1):
-                out.append(f"{i}. {c['name']}：{c['students']} 名学生，合计失 {c['lost']:g} 分"
-                           + (f"；练法：{_short(c['advice'], 80)}" if c.get("advice") else ""))
-        samples = [c for code in b["topics"] for c in data["topics"][code]["causes"]]
-        if samples:
-            out += ["", "## 典型错因", ""]
-            for i, s in enumerate(samples[:MAX_CAUSE_SAMPLES * 2], 1):
-                out.append(f"{i}. {s['batch']}·{s['student']}·{s['blank']}：{_short(s['cause'])}")
-        (d / f"{ws.slug(name, '未分类板块')}.md").write_text("\n".join(out) + "\n", encoding="utf-8")
 
-    return {"knowledge": str(d / "知识点.md"), "stats": str(d / "统计.md"),
-            "json": str(d / "knowledge.json"),
-            "topics": len(data["topics"]), "blocks": len(data["blocks"]),
-            "unmapped": len(data["unmapped"])}
+def write_batch_md(batch: Path, data: dict) -> Path:
+    """本批知识点：只写这一批的考点覆盖、短板与错因，留在批次目录内。"""
+    out_dir = batch / "04-analysis"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    lines = ["# 本批知识点与失分", "",
+             f"批次：{'、'.join(data['batches']) or batch.name}",
+             f"生成时间：{data['generated_at']}",
+             f"学生：{'、'.join(data['students']) or '—'}",
+             f"考点枚举表：`{Path(data['topics_table']).name if data['topics_table'] else '未提供'}`",
+             "", "## 考点覆盖", "",
+             "| 考点 | 名称 | 板块 | 满分 | 失分 | 得分率 | 错空数 |",
+             "| --- | --- | --- | --- | --- | --- | --- |"]
+    shown = [(c, t) for c, t in data["topics"].items()
+             if t["mapped"] and (t["full"] > 0 or t["wrong_blanks"] > 0 or t["causes"])]
+    for code, t in sorted(shown, key=lambda kv: -kv[1]["lost"]):
+        rate = f"{t['rate']:.0%}" if t["rate"] is not None else "未测"
+        lines.append(f"| {code} | {t['name']} | {t['block']} | {t['full']:g} | "
+                     f"{t['lost']:g} | {rate} | {t['wrong_blanks']} |")
+    clusters = [(b["topics"], c) for b in data["blocks"].values() for c in b["clusters"]]
+    if clusters:
+        lines += ["", "## 短板聚类", "",
+                  "| 聚类 | 学生数 | 失分 | 练法 |",
+                  "| --- | --- | --- | --- |"]
+        for _, c in sorted(clusters, key=lambda x: -x[1]["lost"]):
+            lines.append(f"| {c['name']} | {c['students']} | {c['lost']:g} | "
+                         f"{_short(c.get('advice') or '', 60) or '—'} |")
+    causes = [c for t in data["topics"].values() for c in t["causes"]]
+    if causes:
+        lines += ["", "## 典型错因", ""]
+        for i, c in enumerate(causes[:MAX_CAUSE_SAMPLES * 2], 1):
+            lines.append(f"{i}. {c['student']}·{c['blank']}：{_short(c['cause'])}")
+    if data["unmapped"]:
+        lines += ["", "## 未进表的考点", ""]
+        lines += [f"1. {x}" for x in data["unmapped"]]
+    lines.append("")
+    out = out_dir / "知识点.md"
+    out.write_text("\n".join(lines), encoding="utf-8")
+    return out
+
+
+def write_outputs(data: dict, batch_md: dict | None = None) -> dict:
+    """写学科级考点树/跨批次统计/索引；batch_md={path,data} 时另写本批知识点。"""
+    d = ws.subject_dir(data["subject"])
+    d.mkdir(parents=True, exist_ok=True)
+    write_json(d / "knowledge.json", data)
+    (d / "考点树.md").write_text("\n".join(_knowledge_md(data)), encoding="utf-8")
+    (d / "跨批次统计.md").write_text("\n".join(_stats_md(data)), encoding="utf-8")
+    out = {"knowledge": str(d / "考点树.md"), "stats": str(d / "跨批次统计.md"),
+           "json": str(d / "knowledge.json"), "subject": data["subject"],
+           "topics": len(data["topics"]), "blocks": len(data["blocks"]),
+           "unmapped": len(data["unmapped"]), "batch": ""}
+    if batch_md:
+        out["batch"] = str(write_batch_md(Path(batch_md["path"]), batch_md["data"]))
+    return out
 
 
 def add_missing(path: Path, data: dict) -> list[str]:
@@ -357,19 +395,24 @@ def add_missing(path: Path, data: dict) -> list[str]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="知识点：考点枚举表 + 跨批次统计")
-    ap.add_argument("--sync", action="store_true", help="只由考点枚举表生成知识点.md")
-    ap.add_argument("--build", action="store_true", help="生成知识点.md、统计.md 与 knowledge.json")
+    ap = argparse.ArgumentParser(description="知识点：学科考点枚举表 + 跨批次统计 + 本批知识点")
+    ap.add_argument("--sync", action="store_true", help="由考点枚举表生成学科级 考点树.md")
+    ap.add_argument("--build", action="store_true", help="生成学科级考点树、跨批次统计与 knowledge.json")
     ap.add_argument("--check", action="store_true", help="表状态与覆盖情况")
     ap.add_argument("--init", action="store_true", help="表不存在时写一份表头模板")
     ap.add_argument("--add-missing", action="store_true", help="把未登记的 topic 追加进表")
-    ap.add_argument("--batch", default="", help="只汇总某个批次")
+    ap.add_argument("--batch", default="", help="只取某个批次；同时写该批 04-analysis/知识点.md")
     ap.add_argument("--bank", default="", help="题库目录，默认 工作区/题库")
-    ap.add_argument("--topics", default="", help="考点枚举表 CSV，默认 工作区/知识点/考点枚举表.csv")
+    ap.add_argument("--subject", default="", help="学科名，默认取工作区登记或 EXAM_SUBJECT")
+    ap.add_argument("--topics", default="", help="考点枚举表 CSV，默认 工作区/学科/<学科>/考点枚举表.csv")
     ap.add_argument("--json", action="store_true", help="打印机器可读结果")
     args = ap.parse_args()
 
-    path = table_path(args.topics)
+    base = ws.root()
+    subject = ws.resolve_subject(args.subject, base)
+    if args.init or args.sync or args.build or args.add_missing:
+        ws.ensure_layout(base, subject)
+    path = table_path(args.topics, base, subject)
     if args.init:
         if path.is_file():
             print(f"[已存在] {path}")
@@ -379,36 +422,52 @@ def main() -> int:
         print(f"[初始化] {path}")
         return 0
 
-    data = build(args.batch, args.bank, args.topics)
+    data = build("", args.bank, args.topics, subject)
+    batch_data = None
+    batch_path = None
+    if args.batch:
+        batch_path = find_batch_dir(args.batch)
+        batch_data = build(batch_path.name, args.bank, args.topics, subject)
 
     if args.add_missing:
         added = add_missing(path, data)
         print(f"[追加] {len(added)} 个考点 → {path}")
         for k in added[:10]:
             print("  +", k)
-        data = build(args.batch, args.bank, args.topics)
+        data = build("", args.bank, args.topics, subject)
+        if args.batch and batch_path:
+            batch_data = build(batch_path.name, args.bank, args.topics, subject)
 
     if args.check or not (args.sync or args.build):
+        d = ws.subject_dir(subject, base)
         info = {
+            "subject": subject,
             "table": str(path), "table_exists": path.is_file(),
             "rows": len(read_table(path)),
             "blocks": len({r["上级考点"] for r in read_table(path)}),
             "batch_topics": len(data["topics"]),
             "unmapped": data["unmapped"],
-            "knowledge_md": str(ws.knowledge_dir() / "知识点.md"),
-            "stats_md": str(ws.knowledge_dir() / "统计.md"),
-            "existing": (ws.knowledge_dir() / "knowledge.json").is_file(),
+            "knowledge_md": str(d / "考点树.md"),
+            "stats_md": str(d / "跨批次统计.md"),
+            "batch_md": (str(batch_path / "04-analysis" / "知识点.md")
+                         if batch_path else ""),
+            "existing": (d / "knowledge.json").is_file(),
         }
         print(json.dumps(info, ensure_ascii=False, indent=2) if args.json else
-              f"考点枚举表：{path}（{info['rows']} 行，{info['blocks']} 个板块）\n"
+              f"学科：{subject}\n考点枚举表：{path}（{info['rows']} 行，{info['blocks']} 个板块）\n"
               f"批次/题库用到的考点：{info['batch_topics']}，未进表：{len(data['unmapped'])}"
               + (f"（{'、'.join(data['unmapped'][:6])}）" if data["unmapped"] else ""))
         return 0 if path.is_file() else 3
 
-    out = write_outputs(data)
+    out = write_outputs(data, batch_md={"path": str(batch_path), "data": batch_data}
+                        if batch_path and batch_data else None)
     print(json.dumps(out, ensure_ascii=False, indent=2) if args.json else
-          f"知识点 {out['knowledge']}\n统计 {out['stats']}\n"
-          f"考点 {out['topics']}，板块 {out['blocks']}，未进表 {out['unmapped']}")
+          f"学科：{out['subject']}\n考点树 {out['knowledge']}\n跨批次统计 {out['stats']}\n"
+          + (f"本批知识点 {out['batch']}\n" if out["batch"] else "")
+          + f"考点 {out['topics']}，板块 {out['blocks']}，未进表 {out['unmapped']}")
+    if subject == ws.DEFAULT_SUBJECT:
+        print(f"[提示] 学科未指定，已放在 工作区/学科/{subject}/；"
+              "用 --subject <学科>（如 化学）重跑可归到对应学科目录。")
     return 0
 
 

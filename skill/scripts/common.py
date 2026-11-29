@@ -61,7 +61,7 @@ def _env(name: str, default):
 PROJECT_ROOT = Path(_env("EXAM_PROJECT_ROOT", _default_root())).resolve()
 # schema 随 skill 目录传播，不再依赖项目根；可用 EXAM_SCHEMA_DIR 覆盖。
 SCHEMA_DIR = Path(_env("EXAM_SCHEMA_DIR", SKILL_DIR / "schema")).resolve()
-# 工作区：固定产物目录（题库、知识点、批次）；批次等价于旧的“一次运行”。
+# 工作区：固定产物目录（题库、学科、批次）；批次等价于旧的“一次运行”。
 WORKSPACE_DIR = ws.root()
 BATCHES_DIR = ws.batches_dir()
 # 默认数据目录：skill 所在文件夹的根目录下的 data/；可用 EXAM_DATA_DIR 覆盖。
@@ -323,7 +323,7 @@ def require(cond: bool, msg: str) -> None:
 
 
 # ---------------------------------------------------------------- 考点枚举表
-# 用户给的表放哪都行：显式参数 > EXAM_TOPICS > 批次内 00-topics.json 登记 > 工作区/项目根同名 CSV。
+# 用户给的表放哪都行：显式参数 > EXAM_TOPICS > 学科目录 > 批次内 00-topics.json 登记 > 旧版目录/项目根同名 CSV。
 # 都不给时 topic 就写知识板块/编号，页面只显示编号，verify_pack 会把「同一聚类同一板块」标为跳过。
 def looks_like_topics(path: Path) -> bool:
     """带「编号」列、且带「名称」或「上级考点」列的 CSV 才当考点枚举表。"""
@@ -336,7 +336,8 @@ def looks_like_topics(path: Path) -> bool:
 
 def resolve_topics(explicit: str | Path | None = None,
                    run_dir: Path | None = None,
-                   extra_dirs: tuple[Path, ...] = ()) -> Path | None:
+                   extra_dirs: tuple[Path, ...] = (),
+                   subject: str = "") -> Path | None:
     """按顺序找考点枚举表，找不到返回 None（不是错误）。"""
     cands: list[Path] = []
     if explicit:
@@ -344,8 +345,9 @@ def resolve_topics(explicit: str | Path | None = None,
     env = os.environ.get("EXAM_TOPICS")
     if env:
         cands.append(Path(env))
-    # 工作区维护的考点枚举表优先于项目根的散放 CSV
-    cands.append(ws.topics_path(WORKSPACE_DIR))
+    # 学科目录维护的考点枚举表优先于旧版知识点目录与项目根的散放 CSV
+    current = ws.topics_path(subject, WORKSPACE_DIR)
+    cands.append(current)
     if run_dir:
         reg = Path(run_dir) / "00-topics.json"
         if reg.is_file():
@@ -366,7 +368,16 @@ def resolve_topics(explicit: str | Path | None = None,
     for c in cands:
         if c.is_file() and looks_like_topics(c):
             return c.resolve()
-    # 工作区与项目根：有同名文件就用；否则只在「唯一一个像考点表的 CSV」时猜，避免误用别的表
+    # 当前学科没有表时，工作区里只有一张表就用它（多学科时交给调用方显式指定）
+    existing = [ws.topics_path(s, WORKSPACE_DIR) for s in ws.list_subjects(WORKSPACE_DIR)]
+    existing = [p for p in existing if p.is_file() and looks_like_topics(p)]
+    if len(existing) == 1:
+        return existing[0].resolve()
+    # 旧版 工作区/知识点/ 里的表（尚未迁移）
+    legacy = ws.legacy_topics_path(WORKSPACE_DIR)
+    if legacy.is_file() and looks_like_topics(legacy):
+        return legacy.resolve()
+    # 工作区与项目根：有同名文件就用；否则只在「唯一一个像考点表的 CSV」时猜
     for base in (WORKSPACE_DIR, PROJECT_ROOT):
         named = base / "考点枚举表.csv"
         if named.is_file() and looks_like_topics(named):

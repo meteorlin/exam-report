@@ -71,14 +71,15 @@ def build() -> dict:
                        "published_from": meta.get("published_from", ""),
                        "published_at": meta.get("published_at", ""),
                        "batches": users})
-    topics = ws.topics_path()
+    topics = ws.find_topics()
     data = {
         "generated_at": now_iso(),
         "workspace": str(ws.root()),
+        "subject": ws.resolve_subject(),
         "papers": papers,
         "batches": batches,
-        "topics": {"path": str(topics) if topics.is_file() else "",
-                   "sha256": sha256_file(topics) if topics.is_file() else ""},
+        "topics": {"path": str(topics) if topics else "",
+                   "sha256": sha256_file(topics) if topics else ""},
         "bank": {"path": str(ws.resolve_bank(None) or ""), "years": ws.bank_years(ws.resolve_bank(None))},
     }
     return data
@@ -97,7 +98,7 @@ def check(data: dict) -> list[str]:
         if b["frozen"] != "frozen":
             problems.append(f"{b['batch']}：未冻结或冻结记录异常（{b['frozen'] or '无'}）")
     if not data["topics"]["path"]:
-        problems.append("工作区没有考点枚举表（知识点/考点枚举表.csv）")
+        problems.append("工作区没有考点枚举表（工作区/学科/<学科>/考点枚举表.csv）")
     if data["batches"] and not ws.index_path().is_file():
         problems.append("工作区还没有索引.md：交付前跑 workspace_index.py --build")
     # 项目根不许出现跨轮临时目录：所有临时产物放批次的 work/
@@ -112,6 +113,7 @@ def write_markdown(data: dict, path: Path) -> None:
     lines = ["# 工作区索引", "",
              f"生成时间：{data['generated_at']}",
              f"工作区：`{Path(data['workspace']).name}`",
+             f"学科：{data.get('subject') or '未分学科'}",
              f"考点枚举表：`{Path(data['topics']['path']).name if data['topics']['path'] else '未提供'}`"
              + (f"（{data['topics']['sha256'][:12]}）" if data["topics"]["sha256"] else ""),
              f"题库：`{Path(data['bank']['path']).name if data['bank']['path'] else '未建'}`"

@@ -22,24 +22,24 @@ import layout_paths as lp  # noqa: E402  仅标准库
 
 # 用户按什么顺序用（默认 help 先讲这个，再给表）
 FLOW = [
-    ("执行前确认", "第一个动作：引擎与 OCR、工作区、试卷与答案、答题卡、题库、批次名、卷面资产，逐项确认"),
+    ("执行前确认", "第一个动作：引擎与 OCR、工作区与学科、试卷与答案、答题卡、题库、批次名、卷面资产，逐项确认"),
     ("环境准备", "首次安装版面检测与 OCR 依赖，约 250MB；完成后给出就绪状态"),
     ("题库建设", "提供历年真题建立题库，并生成题库浏览页供核对"),
-    ("学情报告", "复用卷面资产，生成批次审阅页校对识别，确认后出报告，并把失分并进知识点"),
+    ("学情报告", "复用卷面资产，生成批次审阅页校对识别，确认后出报告，并把失分写进本批知识点"),
     ("后续批次", "同一份卷子换班直接复用卷面，历史批次不覆盖"),
 ]
 
 # 用户最常问的 9 句 + 能拿到什么（默认 help 就这张表）
 ASK = [
     ("依赖是否已安装完成？", "执行检查并报告就绪状态；未就绪给出安装步骤"),
-    ("第一次执行前要确认什么？", "给出七项清单：引擎与 OCR、工作区、试卷与答案、答题卡、题库、批次名、卷面资产"),
-    ("题库与报告的位置？可否查看？", "给出工作区、题库、知识点与各批次路径；页面可直接打开"),
+    ("第一次执行前要确认什么？", "给出七项清单：引擎与 OCR、工作区与学科、试卷与答案、答题卡、题库、批次名、卷面资产"),
+    ("题库与报告的位置？可否查看？", "给出工作区、题库、学科知识点与各批次路径；页面可直接打开"),
     ("升级是否影响已有题库与报告？", "不影响产物；旧报告不保证兼容，建议先备份工作区"),
     ("分析本次考试并生成学情报告", "先确认输入，再生成批次审阅页校对识别；确认后生成每人报告"),
     ("查看题库或生成题库审阅页", "生成可逐题展开的浏览页；修改时生成编辑页"),
     ("仅生成指定学生的报告", "仅输出指定学生的报告或审阅页"),
     ("修改题库或报告", "识别结果经审阅页批量校对；判分与归因由描述修改点调整"),
-    ("知识点索引在哪、怎么更新？", "工作区/知识点/ 下的索引与各板块摘要；批次做完后重建"),
+    ("知识点索引在哪、怎么更新？", "工作区/学科/<学科>/ 下的知识树与跨批次统计；本批知识点在批次 04-analysis/ 里"),
 ]
 
 # ---------------------------------------------------------------- 18 项能力（--full 用）
@@ -167,7 +167,7 @@ CAPABILITIES = [
         "group": "运行方式",
         "key": "preflight",
         "name": "执行前确认（第一次跑之前先对一遍）",
-        "gives": "一张确认清单：版面引擎与 OCR 是否就绪、工作区位置、试卷与答案、学生答题卡与人数、题库位置与年份、批次名、卷面资产能否复用；确认后写进 工作区/00-preflight.json。",
+        "gives": "一张确认清单：版面引擎与 OCR 是否就绪、工作区位置与学科、试卷与答案、学生答题卡与人数、题库位置与年份、批次名、卷面资产能否复用；确认后写进 工作区/00-preflight.json。",
         "says": ["第一次用，先把环境和工作区、题库、答题卡位置对一遍",
                  "这批活开始之前，我要确认它用的是哪份卷子、哪些学生",
                  "工作区换个位置，题库也换一个"],
@@ -176,12 +176,12 @@ CAPABILITIES = [
     {
         "group": "运行方式",
         "key": "knowledge",
-        "name": "知识点（考点枚举表 + 跨批次统计）",
-        "gives": "工作区/知识点/考点枚举表.csv 是知识点本体；knowledge.py --build 另出知识点树 知识点.md 与跨批次统计 统计.md，说明哪些考点考过什么、这批学生丢了多少分。",
+        "name": "知识点（学科考点表 + 跨批次统计 + 本批知识点）",
+        "gives": "工作区/学科/<学科>/考点枚举表.csv 是知识点本体；knowledge.py --build 另出学科级考点树 考点树.md 与跨批次统计 跨批次统计.md；带 --batch 时把这一批的考点覆盖与错因写进 批次/<卷面标识>/04-analysis/知识点.md。",
         "says": ["把这些题按考点和知识板块理一理",
                  "看看这几年这个考点考过什么、学生错在哪",
                  "知识点索引重建一下"],
-        "edge": "只读题库与批次产物，不写回批次；考点表没给时按考点名自成一类。",
+        "edge": "只读题库与其它批次产物；本批只写 04-analysis/知识点.md，不改判分、归因与报告。",
     },
     {
         "group": "运行方式",
@@ -217,7 +217,7 @@ CAPABILITIES = [
         "gives": "文档、提示词与脚本不绑学科；考点编号来自用户给的枚举表，新考点只增不改。",
         "says": ["这套是物理/生物/历史的，也能用吗",
                  "考点表里没有这个考点，加一条再继续"],
-        "edge": "考点枚举表由用户提供、放哪都行（ingest.py --topics 登记或 EXAM_TOPICS）；"
+        "edge": "考点枚举表由用户提供，默认放 工作区/学科/<学科>/，也可用 ingest.py --topics 登记或 EXAM_TOPICS 指到别处；"
                 "没有表时 topic 写知识板块或编号，verify_pack 把「同一聚类同一板块」标为跳过。",
     },
 ]
@@ -270,6 +270,7 @@ def find_topics(run: Path | None) -> Path | None:
         return resolve_topics(None, run)
     except Exception:  # noqa: BLE001
         for cand in ((run / "00-topics.json") if run else None,
+                     ws.topics_path(), ws.legacy_topics_path(),
                      ws.root() / "考点枚举表.csv", ws.PROJECT_ROOT / "考点枚举表.csv"):
             if cand and Path(cand).is_file():
                 return Path(cand)
@@ -329,7 +330,7 @@ def print_check(root: Path, run: Path | None) -> None:
     topics = find_topics(run)
     print("依赖：" + ("版面引擎 就绪，" if ready["layout"] else f"版面引擎 未就绪（{ready['layout_why']}），")
           + ("OCR 就绪" if ready["ocr"] else f"OCR 未就绪（{ready['ocr_why']}）"))
-    print(f"路径：工作区 {show(ws.root(), root)}；依赖 {show(lp.home(), root)}；"
+    print(f"路径：工作区 {show(ws.root(), root)}；学科 {ws.resolve_subject()}；依赖 {show(lp.home(), root)}；"
           f"题库 {show(bank, root) if bank else '未建'}；考点表 {show(topics, root) if topics else '未提供'}；"
           f"卷面 {len(ws.list_papers())} 份；索引 {'有' if ws.index_path().is_file() else '未建'}")
     batch = ws.latest_batch()
@@ -440,7 +441,7 @@ def main() -> int:
             "paths": {
                 "workspace": str(ws.root()),
                 "bank": str(find_bank(run) or ""),
-                "knowledge": str(ws.knowledge_dir()),
+                "knowledge": str(ws.subject_dir()),
                 "batches": [str(p) for p in ws.list_batches()],
                 "layout_home": str(lp.home()),
                 "topics": str(find_topics(run) or ""),

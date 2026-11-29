@@ -13,7 +13,7 @@
 
 ```
 python skill/scripts/preflight.py --paper <试卷> --answers <答案> --scan <答题卡目录> \
-  [--bank <题库>] [--topics <考点枚举表.csv>] [--batch <批次名>]
+  [--bank <题库>] [--topics <考点枚举表.csv>] [--subject <学科>] [--batch <批次名>]
 ```
 
 退出码 3 表示清单是 `pending`，此时必须把清单呈现给用户，不得接着建批次。用户逐项确认后，同一条命令加 `--confirm` 再跑一次，退出码 0 才算过。
@@ -21,7 +21,7 @@ python skill/scripts/preflight.py --paper <试卷> --answers <答案> --scan <�
 清单七项：
 
 1. 版面引擎与 OCR 是否就绪。未就绪先部署；本次只做纯文本建库（DOCX 抽题）时，用户同意后加 `--allow-not-ready`。
-2. 工作区位置。默认 `<项目根>/工作区`；要换位置就 `--workspace` 或 `EXAM_WORKSPACE`。
+2. 工作区位置。默认 `<项目根>/工作区`；要换位置就 `--workspace` 或 `EXAM_WORKSPACE`。学科用 `--subject` 指定（默认取工作区登记或 `EXAM_SUBJECT`），决定考点表放 `工作区/学科/<学科>/` 的哪一格。
 3. 试卷与答案用哪份文件。数据目录下有多个候选时会列出来，要求用户点名；答案默认取文件名带「答案」的那份。
 4. 学生答题卡目录，识别出多少学生、每人几页。目录结构是「每生一个子目录，子目录里是整页图」。
 5. 题库位置与已有年份。**没有题库是阻塞项，不是「说明一下」就过**：两条路二选一——把历年真题建库（`01b`），或用户明确说本次不建库，加 `--no-bank` 把这句话记进清单（`bank.mode=self-made`）。只回一句「确认，开始分析」不算同意自编：那是同意输入清单，不是同意放弃题库。`verify_pack.py` 见到成片自编却没有 `bank.mode` 记录会阻断。
@@ -90,11 +90,12 @@ python skill/scripts/paper_asset.py --check --batch "工作区/批次/<卷面标
   00-preflight.json       本次执行的确认清单（pending / confirmed）
   索引.md、index.json     卷面、批次、学生、报告一览（workspace_index.py）
   题库/<年份>/             抽取出来的题目，跨年累加
-  知识点/                  考点枚举表.csv（本体）、知识点.md、统计.md
+  学科/<学科>/             学科相关的长期资产：考点枚举表.csv（本体）、考点树.md、跨批次统计.md、knowledge.json
   试卷/<卷面标识>/         卷面资产（paper.xml、figures/、页图、asset.json），跨班复用
   批次/<卷面标识>[__<班级>]/
     00-preflight.json 00-manifest.json 00-workspace.json 00-env.json 00-run.log
     01-paper/ 02-scan/ 03-score/ 04-analysis/ 05-report/ 06-review/ work/ _ui/
+    04-analysis/知识点.md   本批知识点与失分
 ```
 
 批次清单 `00-manifest.json` 记三件事：本批用的卷面资产与哈希、题库路径与年份、考点枚举表路径与哈希。
@@ -156,7 +157,7 @@ python skill/scripts/extract_paper.py --source <试卷源> --out 工作区/批�
 
 1. `00-run.log`：阶段起止、输入统计、脚本日志。
 2. `00-env.json`：Python/Pillow 版本、可用工具、输入清单。
-3. `00-workspace.json`：工作区、题库、知识点、批次四处的实际路径，下游默认值从这里取。
+3. `00-workspace.json`：工作区、学科、题库、批次四处的实际路径，下游默认值从这里取。
 4. `01-paper/inputs.json`：试卷、答案、每个学生的输入与原始像素。
 5. `01-paper/answers/`：答案页图。
 

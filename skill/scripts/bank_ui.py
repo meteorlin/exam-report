@@ -37,7 +37,7 @@ KIND_CN = {"choice": "选择", "fill": "填空", "solve": "解答", "draw": "作
 
 # ---------------------------------------------------------------- 数据
 def load_topics() -> dict[str, dict]:
-    """考点枚举表：编号 → {名称, 上级}。放哪都行（--topics / EXAM_TOPICS / 项目根）；没有就只显示编号。"""
+    """考点枚举表：编号 → {名称, 上级}。默认找 学科/<学科>/（--topics / EXAM_TOPICS 可指到别处）；没有就只显示编号。"""
     path = resolve_topics(extra_dirs=(Path.cwd(),))
     return load_topic_table(path)
 

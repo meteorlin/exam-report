@@ -46,12 +46,12 @@
 
 ```
 python skill/scripts/validate_xml.py 工作区/批次/<卷面标识>/04-analysis/<姓名>/analysis.xml
-python skill/scripts/knowledge.py --build
+python skill/scripts/knowledge.py --build --batch <卷面标识>
 ```
 
 聚类合计与配题覆盖在 `render_report.py` 里回验，任一空没有归因与配题会直接报错。
 
-`knowledge.py --build` 只读本批 `03-score`/`04-analysis` 与题库，写 `工作区/知识点/`：`知识点.md` 是考点枚举表的知识点树，`统计.md` 是跨批次的失分与错因（可重建）。它不改考点表本身、不进本批冻结清单；新考点先 `--add-missing` 追加，再由人补名称与板块。
+`knowledge.py --build --batch <卷面标识>` 读本批 `03-score`/`04-analysis` 与题库：学科级写 `工作区/学科/<学科>/` 的 `考点树.md`（考点树）、`跨批次统计.md`（跨批次失分与错因）与 `knowledge.json`；同时把这一批的考点覆盖、短板与错因写进本批 `04-analysis/知识点.md`。它不改考点表本身、不改判分与归因；新考点先 `--add-missing --subject <学科>` 追加，再由人补名称与板块。
 
 ## 闸门
 
@@ -59,7 +59,7 @@ python skill/scripts/knowledge.py --build
 2. 每个聚类只覆盖错空，`lost` 与逐空失分一致。
 3. 训练答案含过程，不是只给结论。
 4. 聚类名能直接读出**知识板块＋短板**（如「实验设计：变量控制漏项」）；出现「空答」「放弃」「粗心」「选择题」「19 题」这类临场表现或卷面形式的命名即不合格，只写知识板块不说短板也不合格。
-5. `knowledge.py --build` 退出码 0；`知识点.md` 的考点数与考点枚举表一致，`统计.md` 的 `batches` 里有本批。
+5. `knowledge.py --build --batch <卷面标识>` 退出码 0；学科 `考点树.md` 的考点数与考点枚举表一致，`跨批次统计.md` 的 `batches` 里有本批，本批 `04-analysis/知识点.md` 已生成。
 5. 变式题题干提到图时，`practice/figure` 有真实存在的图；题图不得指向批次目录之外。引自题库且题库该题有图时，必须带图（P0）。
 
 ## 常见错误

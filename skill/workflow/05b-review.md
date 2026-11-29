@@ -56,6 +56,7 @@ python skill/scripts/apply_review_patch.py --batch 工作区/批次/<卷面标�
 1. 收到 `.reviewpatch` 先 `--check`：报将应用、跳过、冲突各几处，冲突要列出磁盘当前值。
 2. `--write`：备份 `02-scan`、`03-score`、`04-analysis`、`05-report`，逐字段写盘；有得分改动就执行 `score.py`、收拢聚类，然后 `rerender.py`。任一步失败整份回滚。
 2b. **转录改过的空必须重判**：改完 `text` 后，按新作答对 `paper.xml` 的答案重新判分（改 `score.xml` 的 `got`），重写该空的 `cause`（必须自包含，不写「转录改为…」「原来写…」这类依赖修改过程的句子），再执行 `score.py` + `rerender.py`。脚本会在结束时列出待重判的空。
+2c. 补丁落盘、重判完成后执行 `knowledge.py --build --batch <卷面标识>`，刷新本批 `04-analysis/知识点.md` 与学科的跨批次统计；冻结前本批知识点必须与最终分数一致。
 3. 成功后追加 `_ui/review-history.json`，里面记着会话号、指纹前后值与每处改动。
 4. 用新的 session 重新生成审阅页，路径不变。
 

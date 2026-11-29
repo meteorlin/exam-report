@@ -143,7 +143,7 @@ def audit(run_dir: Path, upto: str = "6") -> list[dict]:
             man_data = read_json(man)
             if not (man_data.get("topics") or {}).get("path"):
                 add("0b", "清单里没有考点枚举表", "topics.path 为空",
-                    "确认 preflight 或 ingest 时给了考点表：--topics 工作区/知识点/考点枚举表.csv")
+                    "确认 preflight 或 ingest 时给了考点表：--topics 工作区/学科/<学科>/考点枚举表.csv")
         except Exception as exc:  # noqa: BLE001
             add("0b", "批次清单不可解析", str(exc), "重跑 ingest.py，不要手改 00-manifest.json")
 

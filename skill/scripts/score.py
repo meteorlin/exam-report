@@ -32,9 +32,9 @@ TOPIC_NAMES: dict[str, str] = {}
 
 
 def load_topics(run_dir=None, explicit: str | None = None) -> dict[str, str]:
-    """考点名：显式参数 > EXAM_TOPICS > run 内 00-topics.json > 项目根唯一 CSV。
+    """考点名：显式参数 > EXAM_TOPICS > 学科目录 > run 内 00-topics.json > 旧版目录/项目根唯一 CSV。
 
-    用户给的考点枚举表放哪都行，不要求放项目根；找不到时只显示编号，不报错。
+    用户给的考点枚举表放哪都行，默认在 工作区/学科/<学科>/；找不到时只显示编号，不报错。
     """
     if TOPIC_NAMES:
         return TOPIC_NAMES

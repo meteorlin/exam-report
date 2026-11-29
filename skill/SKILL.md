@@ -1,13 +1,13 @@
-﻿---
+---
 name: exam-report
-description: 把一份试卷与一批学生答题卡做成每个学生一份的单文件 HTML 学情报告。试卷可以是图片、PDF 或 DOCX；DOCX 直接读文字与内嵌图片，PDF 先读文字层，图片或扫描件才走 OCR。接到需求的第一动作是 preflight.py（不带参数也能跑），把七项清单给用户确认后才建批次；不得先探索目录、先抽文本或先写 paper.xml。产物落在固定的工作区（题库、知识点、批次），不建按时间戳的临时目录。答题卡先由 OCR 与 paper.xml 生成题块与空号清单，再由多模态主模型逐块读文本，脚本负责覆盖对账、判分汇总与渲染。主模型不参与题目定位。逐空判分、错因归因、同考点变式与热力图。全程本地、纯 CPU。用户说 help 时用 help.py 给出 18 项能力与可直接照抄的触发说法。
+description: 把一份试卷与一批学生答题卡做成每个学生一份的单文件 HTML 学情报告。试卷可以是图片、PDF 或 DOCX；DOCX 直接读文字与内嵌图片，PDF 先读文字层，图片或扫描件才走 OCR。接到需求的第一动作是 preflight.py（不带参数也能跑），把七项清单给用户确认后才建批次；不得先探索目录、先抽文本或先写 paper.xml。产物落在固定的工作区（题库、学科、批次），不建按时间戳的临时目录；考点枚举表按学科放在 学科/<学科>/，本批知识点写在批次 04-analysis/。答题卡先由 OCR 与 paper.xml 生成题块与空号清单，再由多模态主模型逐块读文本，脚本负责覆盖对账、判分汇总与渲染。主模型不参与题目定位。逐空判分、错因归因、同考点变式与热力图。全程本地、纯 CPU。用户说 help 时用 help.py 给出 18 项能力与可直接照抄的触发说法。
 ---
 
 # 学情报告 skill
 
 把一份试卷和一批答题卡做成每个学生一份的学情报告。试卷源按类型分支：DOCX 直接读文字与内嵌图片，PDF 先读文字层，图片或扫描件才走 OCR；卷面图表按“版面候选 + L3 回看”裁图，答题卡按“OCR 题块与空号清单 + 逐块读数”识别，判分逐空，报告单文件，全程本地。
 
-本 skill 与学科无关：文档、提示词与脚本里的例子只写通用说法（题干、小问、空、图表、表达式、知识板块），不绑定任何学科术语，各科老师可直接使用。
+本 skill 与学科无关：文档、提示词与脚本里的例子只写通用说法（题干、小问、空、图表、表达式、知识板块），不绑定任何学科术语，各科老师可直接使用。学科只是一个目录名，由 `--subject` 或 `EXAM_SUBJECT` 指定，用来把该学科的考点表与跨批次统计分开放。
 
 ## 第一个动作：执行前确认（不得跳过）
 
@@ -22,7 +22,7 @@ python skill/scripts/preflight.py                        # 什么都不知道时
 preflight 自己会在数据目录里找候选，**路径没给全也能跑**：缺什么它会在清单里写「未定位」「多个候选」，
 需要你拿去问用户，而不是用探索目录来代替这一步。
 
-它打印的就是要发给用户的内容，形如「工作区 / 引擎与 OCR / 试卷 / 答案 / 答题卡 / 题库 / 考点表 / 批次 / 卷面资产」
+它打印的就是要发给用户的内容，形如「工作区 / 引擎与 OCR / 试卷 / 答案 / 答题卡 / 题库 / 学科 / 考点表 / 学科目录 / 批次 / 卷面资产」
 的一张表加「需要你确认」的编号清单。
 
 - 退出码 3：把终端输出原样发给用户，让他逐项确认或指出要改的那一项；
@@ -40,7 +40,7 @@ python skill/scripts/preflight.py <同上> --confirm                            
 七项是：
 
 1. 版面引擎与 OCR 是否就绪。未就绪先部署或先确认本次只做纯文本建库（`--allow-not-ready`），不得跳过识别关。
-2. 工作区位置，默认 `<项目根>/工作区`，是否用这个位置。
+2. 工作区位置（默认 `<项目根>/工作区`）与学科（`--subject`，默认取登记或 `EXAM_SUBJECT`）。
 3. 试卷与答案用哪份文件。同一份 PDF 既含卷面又含答案时，登记要分页段（`--paper-pages` / `--answer-pages`）。
 4. 学生答题卡目录，以及识别出多少名学生、每人几页。
 5. 题库位置与年份。没有题库就说明本次配题只能自编。
@@ -64,14 +64,19 @@ python skill/scripts/preflight.py <同上> --confirm                            
 <项目根>/工作区/                # 固定目录，EXAM_WORKSPACE 可改
   索引.md、index.json             # 卷面、批次、学生与报告的一页清单（可审计）
   题库/<年份>/                   # 抽取出来的题目，跨年累加
-  知识点/                        # 知识点本体与统计
+  学科/<学科>/                   # 学科相关的长期资产
     考点枚举表.csv                # 本体：编号、名称、上级考点、首次出现的试卷、备注（只增不改）
-    知识点.md                     # 由表生成的知识点树
-    统计.md                       # 由批次现算的失分与典型错因（可重建）
+    考点树.md                     # 由表生成的考点树（不含批次数据）
+    跨批次统计.md                 # 跨批次失分与典型错因（可重建）
+    knowledge.json               # 考点 → 题目、失分、错因的索引
   试卷/<卷面标识>/                # 卷面资产：paper.xml、figures/、页图、asset.json（跨班复用）
   批次/<卷面标识>[__<班级>]/       # 一次考试 × 一个班：01-paper、02-scan…06-review、work
     00-manifest.json              # 本批用了哪份卷面（哈希）、哪份题库、哪份考点表
+    04-analysis/知识点.md          # 本批知识点与失分（留在批次内）
 ```
+
+学科由 `--subject` 指定，默认取工作区登记或 `EXAM_SUBJECT`；没给时落在 `学科/未分学科/`。
+一份卷子的考点表只属于一个学科，不再混放在工作区根下的知识点目录里。
 
 ## 什么时候用
 
@@ -117,11 +122,11 @@ python skill/scripts/help.py --full       # 18 项能力清单（维护用途，
 
 用户只说“从试卷抽题、解析这些学生的答题卡、分别给报告”时，先按上一节把七项确认掉，再默认按完整流程运行至每名学生一份报告并通过 `verify_pack`，不得停留在试卷结构化或裁图阶段，也不得等待用户逐步催促。
 
-顺序上有一项硬性要求：**判分与归因完成后、渲染每名学生报告之前，先生成批次审阅页供教师校对转录**。教师完成校对、补丁落盘（脚本自动重判并重出报告）后方可交付。不得先行分发学情报告、再请教师逐份核对。用户明确表示无需校对时方可跳过，并在 `notes` 中记录。
+顺序上有一项硬性要求：**判分与归因完成后、渲染每名学生报告之前，先生成批次审阅页供教师校对转录**。教师完成校对、补丁落盘（脚本自动重判并重出报告）后，刷新本批 `04-analysis/知识点.md`，方可交付。不得先行分发学情报告、再请教师逐份核对。用户明确表示无需校对时方可跳过，并在 `notes` 中记录。
 
 ## 目录可写性
 
-data/ 与 skill/ 只读，工作区必须可写：题库、知识点、批次都在里面，写不进去就没法建库，也没法出报告。
+data/ 与 skill/ 只读，工作区必须可写：题库、学科、批次都在里面，写不进去就没法建库，也没法出报告。
 
 1. 用户把 题库/、data/、skill/ 一起标成只读时，不得停下问一句就完事，也不得往只读目录里硬写。
 2. 用 `--bank` 指到工作区题库（默认 `工作区/题库`），或用 `EXAM_WORKSPACE` 指到一块可写目录，照常把库建完、把闸门执行完毕。
@@ -196,11 +201,11 @@ python skill/scripts/report_lint.py --batch 工作区/批次/<卷面标识>
 python skill/scripts/verify_pack.py --batch 工作区/批次/<卷面标识> [--bank <题库>] [--topics <考点枚举表.csv>]
 python skill/scripts/freeze_check.py --batch 工作区/批次/<卷面标识>
 python skill/scripts/watchdog.py --batch 工作区/批次/<卷面标识> --audit --stage 6
-python skill/scripts/knowledge.py --build
+python skill/scripts/knowledge.py --build --batch <卷面标识>
 python skill/scripts/workspace_index.py --build
 ```
 
-前四条是内容硬伤，第五条是流程闸门；任何一条不过都不算交付。后面三条不改批次产物：知识点把本批失分与错因并进工作区；索引把卷面、批次、学生与报告汇成一页。报告生成前必须先出审阅页并落盘 `.reviewpatch`，教师明确不校对时用 `review_ui.py --skip "原因"` 留记录，`verify_pack.py` 会查这两者之一。
+前四条是内容硬伤，第五条是流程闸门；任何一条不过都不算交付。后面三条不改批次里的判分与报告：知识点把本批失分与错因写进批次的 `04-analysis/知识点.md`，同时更新学科的跨批次统计；索引把卷面、批次、学生与报告汇成一页。报告生成前必须先出审阅页并落盘 `.reviewpatch`，教师明确不校对时用 `review_ui.py --skip "原因"` 留记录，`verify_pack.py` 会查这两者之一。
 
 ## 路由
 
@@ -217,7 +222,7 @@ python skill/scripts/workspace_index.py --build
 | 题块与清单读数 | 只重识别某个学生或某一页 | 答题卡图、`paper.xml`、已部署 OCR 与 Layout | `regions.json`、`ocr.json`、`subblanks`、`checklist-p*.json`、题块图、`read-p*.json`、`coverage-p*.json` | [02-recognition](workflow/02-recognition.md) |
 | 判分 | 只重判某个学生或某个空 | `paper.xml`、转录 | `score.xml`、`scores.json` | [03-score](workflow/03-score.md) |
 | 归因与配题 | 只补错因或变式 | `scores.json`、`paper.xml` | `analysis.xml`（含聚类） | [04-analysis](workflow/04-analysis.md) |
-| 知识点汇总 | 补新考点、看跨批次失分、交接前重建 | 考点枚举表、题库、各批次 `scores.json` 与 `analysis.xml` | `知识点.md`、`统计.md`、`knowledge.json` | [knowledge.py](scripts/knowledge.py) |
+| 知识点汇总 | 补新考点、看跨批次失分、交接前重建 | 学科考点枚举表、题库、各批次 `scores.json` 与 `analysis.xml` | 学科目录下 `考点树.md`、`跨批次统计.md`、`knowledge.json`；带 `--batch` 时另写本批 `04-analysis/知识点.md` | [knowledge.py](scripts/knowledge.py) |
 | 工作区索引 | 交接、复核、换班前看全景 | 工作区各批次与报告 | `工作区/索引.md` 与 `index.json` | [workspace_index.py](scripts/workspace_index.py) |
 | 批次审阅 | 报告生成前的默认环节：教师逐空校对转录，或回传一个 `.reviewpatch` | 批次目录、`scores.json`、`score.xml`、`02-scan` 读数与块图（`analysis.xml` 存在时附带错因） | `_ui/review/batch-review.html`、落盘记录、重判后的 `scores.json` 与报告 | [05b-review](workflow/05b-review.md) |
 | 报告 | 只重渲染，或改文案 | `scores.json`、`analysis`、`paper.xml`、块 | `report.xml`、每生一份 `05-report/<姓名>/report.html` | [05-report](workflow/05-report.md) |
@@ -229,7 +234,7 @@ python skill/scripts/workspace_index.py --build
 
 | 需要 | 位置 |
 | --- | --- |
-| 考点枚举表（知识点本体） | 默认 `工作区/知识点/考点枚举表.csv`，跨批次维护、只增不改；`EXAM_TOPICS` 或 `--topics` 可指到别处。`knowledge.py --check` 会列出批次里用到但没进表的 topic，`--add-missing` 追加。`score.py` / `verify_pack.py` / `bank_ui.py` / `knowledge.py` 共用同一套查找顺序 |
+| 考点枚举表（知识点本体） | 默认 `工作区/学科/<学科>/考点枚举表.csv`，按学科分目录、跨批次维护、只增不改；`--subject` / `EXAM_SUBJECT` 指定学科，`EXAM_TOPICS` 或 `--topics` 可指到别处。`knowledge.py --check` 会列出批次里用到但没进表的 topic，`--add-missing` 追加。`score.py` / `verify_pack.py` / `bank_ui.py` / `knowledge.py` 共用同一套查找顺序 |
 | 用户帮助 | `help.py` 默认输出 5 步使用流程与 9 项「提问 / 结果」；`--check` 给出就绪状态与路径，`--full` 提供 18 项能力清单；[HELP.md](HELP.md) 为同一内容的说明书 |
 | 版面引擎 | `layout_setup.py` 部署到项目根 `.exam-layout/mineru/`；`page_layout.py` 出区域与候选 |
 | OCR 辅助 | `ocr_setup.py` 装 PP-OCRv6 ONNX；`ocr_page.py` 出 `ocr.json` 与标签框 |
@@ -241,7 +246,7 @@ python skill/scripts/workspace_index.py --build
 | 评审清单 | [templates/review-checklist.md](templates/review-checklist.md) |
 | 图表与逐空裁剪协议 | [workflow/crop-protocol.md](workflow/crop-protocol.md) |
 | 跨年题库 | 由用户提供真题、由 skill 建在 `工作区/题库/<年份>/`；`bank_figures.py` 配图入库，`bank_check.py` 闸门 |
-| 知识点 | `考点枚举表.csv` 是本体；`knowledge.py --sync/--build` 生成 `知识点.md`、`统计.md` 与 `knowledge.json`；`--check` 看覆盖，`--add-missing` 补登记 |
+| 知识点 | `考点枚举表.csv` 是学科本体，放 `工作区/学科/<学科>/`；`knowledge.py --sync/--build` 生成学科级 `考点树.md`、`跨批次统计.md` 与 `knowledge.json`，`--build --batch` 另写本批 `04-analysis/知识点.md`；`--check` 看覆盖，`--add-missing` 补登记 |
 | 卷面资产 | `paper_asset.py --publish/--list/--check`：一份卷子一份资产，跨班复用，哈希可核 |
 | 工作区索引 | `workspace_index.py --build/--check`：卷面、批次、学生、报告与冻结状态一页看全 |
 | 题库浏览与编辑 | `bank_ui.py` 出浏览页或编辑页（含换图）；`bank_patch.py` 补丁格式与三方合并；`apply_bank_patch.py` 落盘、执行闸门、失败回滚；`pack_bank_patch.py` 压成 zip 载体 |
